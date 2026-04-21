@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config holds all runtime configuration read from environment variables.
@@ -18,6 +19,9 @@ type Config struct {
 	DeleteOnStop bool
 	// LogLevel controls verbosity: debug, info, warn, error. Defaults to info.
 	LogLevel string
+	// ReconcileInterval is how often a full reconciliation is run in addition to
+	// event-driven reconciliation. 0 disables it. Defaults to 5 minutes.
+	ReconcileInterval time.Duration
 }
 
 // Load reads configuration from environment variables and validates required fields.
@@ -27,6 +31,7 @@ func Load() (*Config, error) {
 		DatabasementAPIKey: getEnv("DATABASEMENT_API_KEY", ""),
 		DeleteOnStop:       getEnvBool("DELETE_ON_STOP", true),
 		LogLevel:           getEnv("LOG_LEVEL", "info"),
+		ReconcileInterval:  getEnvDuration("RECONCILE_INTERVAL", 5*time.Minute),
 	}
 
 	if cfg.DatabasementURL == "" {
@@ -56,4 +61,16 @@ func getEnvBool(key string, fallback bool) bool {
 		return fallback
 	}
 	return b
+}
+
+func getEnvDuration(key string, fallback time.Duration) time.Duration {
+	v, ok := os.LookupEnv(key)
+	if !ok {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return fallback
+	}
+	return d
 }

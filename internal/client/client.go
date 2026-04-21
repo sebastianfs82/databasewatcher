@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 // Client wraps the Databasement REST API, authenticating via Sanctum API tokens.
@@ -77,7 +78,12 @@ func decodeJSON[T any](resp *http.Response) (T, error) {
 }
 
 // fetchAll retrieves all pages of a paginated list endpoint.
+// It retries up to 3 times with exponential backoff when the server returns a
+// 5xx response, which can happen when Databasement is temporarily unavailable
+// (e.g. its database container is restarting).
 func fetchAll[T any](c *Client, path string) ([]T, error) {
+	const maxRetries = 3
+
 	var all []T
 	for page := 1; ; page++ {
 		u, err := url.Parse(c.baseURL + "/api/v1" + path)
@@ -89,17 +95,29 @@ func fetchAll[T any](c *Client, path string) ([]T, error) {
 		q.Set("page", strconv.Itoa(page))
 		u.RawQuery = q.Encode()
 
-		req, err := http.NewRequest(http.MethodGet, u.String(), nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
-		req.Header.Set("Accept", "application/json")
+		var resp *http.Response
+		for attempt := 0; ; attempt++ {
+			var req *http.Request
+			req, err = http.NewRequest(http.MethodGet, u.String(), nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Authorization", "Bearer "+c.apiKey)
+			req.Header.Set("Accept", "application/json")
 
-		resp, err := c.httpClient.Do(req)
-		if err != nil {
-			return nil, fmt.Errorf("GET %s (page %d): %w", path, page, err)
+			resp, err = c.httpClient.Do(req)
+			if err != nil {
+				return nil, fmt.Errorf("GET %s (page %d): %w", path, page, err)
+			}
+			if resp.StatusCode < 500 || attempt >= maxRetries {
+				break
+			}
+			// Transient server error — drain body and retry with backoff.
+			_, _ = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			time.Sleep(time.Duration(1<<uint(attempt)) * 2 * time.Second)
 		}
+
 		if err := checkStatus(resp, http.StatusOK); err != nil {
 			return nil, err
 		}

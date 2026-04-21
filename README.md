@@ -88,6 +88,7 @@ Default ports: `mysql` → 3306 · `postgres` → 5432 · `mongodb` → 27017 ·
 | `DELETE_ON_STOP` | | `true` | Delete the server when its container stops |
 | `LOG_LEVEL` | | `info` | `debug` · `info` · `warn` · `error` |
 | `DOCKER_HOST` | | default socket | Override the Docker socket path |
+| `RECONCILE_INTERVAL` | | `5m` | How often a full reconciliation is run (e.g. `1m`, `10m`, `0` to disable) |
 
 ---
 

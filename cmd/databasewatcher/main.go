@@ -49,7 +49,7 @@ func main() {
 
 	databasementClient := client.New(cfg.DatabasementURL, cfg.DatabasementAPIKey)
 	rec := reconciler.New(databasementClient, logger)
-	w := watcher.New(docker, rec, logger, cfg.DeleteOnStop)
+	w := watcher.New(docker, rec, logger, cfg.DeleteOnStop, cfg.ReconcileInterval)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -57,6 +57,7 @@ func main() {
 	logger.Info("databasewatcher started",
 		"url", cfg.DatabasementURL,
 		"delete_on_stop", cfg.DeleteOnStop,
+		"reconcile_interval", cfg.ReconcileInterval,
 	)
 
 	// Run with automatic reconnect on transient errors.

@@ -82,10 +82,11 @@ func (noopWriter) Write(p []byte) (int, error) { return len(p), nil }
 // newTestWatcher creates a Watcher with fake dependencies.
 func newTestWatcher(d dockerAPI, r reconcilerAPI, deleteOnStop bool) *Watcher {
 	return &Watcher{
-		docker:       d,
-		reconciler:   r,
-		logger:       discardLogger,
-		deleteOnStop: deleteOnStop,
+		docker:            d,
+		reconciler:        r,
+		logger:            discardLogger,
+		deleteOnStop:      deleteOnStop,
+		reconcileInterval: 0, // disabled in tests
 	}
 }
 

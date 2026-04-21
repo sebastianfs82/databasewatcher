@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
 	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -31,19 +32,22 @@ type reconcilerAPI interface {
 
 // Watcher listens to Docker events and reconciles Databasement database servers.
 type Watcher struct {
-	docker       dockerAPI
-	reconciler   reconcilerAPI
-	logger       *slog.Logger
-	deleteOnStop bool
+	docker            dockerAPI
+	reconciler        reconcilerAPI
+	logger            *slog.Logger
+	deleteOnStop      bool
+	reconcileInterval time.Duration
 }
 
-// New creates a Watcher.
-func New(dockerClient *dockerclient.Client, rec *reconciler.Reconciler, logger *slog.Logger, deleteOnStop bool) *Watcher {
+// New creates a Watcher. reconcileInterval sets how often a full reconciliation
+// is run in addition to event-driven reconciliation; 0 disables the periodic run.
+func New(dockerClient *dockerclient.Client, rec *reconciler.Reconciler, logger *slog.Logger, deleteOnStop bool, reconcileInterval time.Duration) *Watcher {
 	return &Watcher{
-		docker:       dockerClient,
-		reconciler:   rec,
-		logger:       logger,
-		deleteOnStop: deleteOnStop,
+		docker:            dockerClient,
+		reconciler:        rec,
+		logger:            logger,
+		deleteOnStop:      deleteOnStop,
+		reconcileInterval: reconcileInterval,
 	}
 }
 
@@ -62,6 +66,14 @@ func (w *Watcher) Run(ctx context.Context) error {
 	)
 	eventCh, errCh := w.docker.Events(ctx, events.ListOptions{Filters: f})
 
+	var ticker *time.Ticker
+	var tickCh <-chan time.Time
+	if w.reconcileInterval > 0 {
+		ticker = time.NewTicker(w.reconcileInterval)
+		defer ticker.Stop()
+		tickCh = ticker.C
+	}
+
 	w.logger.Info("watching Docker events")
 	for {
 		select {
@@ -74,6 +86,11 @@ func (w *Watcher) Run(ctx context.Context) error {
 				return nil
 			}
 			w.handleEvent(ctx, event)
+		case <-tickCh:
+			w.logger.Debug("running periodic reconciliation")
+			if err := w.reconcileRunning(ctx); err != nil {
+				w.logger.Error("periodic reconciliation failed", "error", err)
+			}
 		}
 	}
 }
