@@ -1,0 +1,25 @@
+.PHONY: build test lint vet tidy clean
+
+build:
+	go build -o databasewatcher ./cmd/databasewatcher
+
+test:
+	go test ./...
+
+test-verbose:
+	go test -v ./...
+
+test-cover:
+	go test -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out
+
+vet:
+	go vet ./...
+
+lint: vet
+
+tidy:
+	go mod tidy
+
+clean:
+	rm -f databasewatcher coverage.out

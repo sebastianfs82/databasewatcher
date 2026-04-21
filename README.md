@@ -1,0 +1,110 @@
+# databasewatcher
+
+A lightweight Go daemon that watches Docker events and automatically registers
+database containers as servers in [Databasement](https://github.com/David-Crty/databasement),
+including optional backup schedule configuration — all driven by Docker labels.
+
+---
+
+## How it works
+
+1. On startup, databasewatcher reconciles all currently running containers that
+   carry the `databasement.enable=true` label, then removes any orphaned
+   Databasement servers whose container is no longer running.
+2. When a container **starts**, its labels are read and the corresponding
+   database server is created (or updated) in Databasement via the REST API.
+3. When a container **stops or dies**, the managed server is deleted
+   (configurable via `DELETE_ON_STOP`).
+
+The `managed_by` field (`docker:<container-id>`) is written to every server
+databasewatcher creates so it never touches manually managed servers.
+
+---
+
+## Quick start
+
+```yaml
+# docker-compose.yml
+services:
+  databasewatcher:
+    image: ghcr.io/sebastianfs82/databasewatcher:latest
+    environment:
+      DATABASEMENT_URL: https://databasement.example.com
+      DATABASEMENT_API_KEY: ${DATABASEMENT_API_KEY}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+
+  db:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: secret
+    labels:
+      databasement.enable: "true"
+      databasement.type: mysql
+      databasement.username: root
+      databasement.password: secret
+      databasement.schedule: Daily
+      databasement.volume: s3-backups
+```
+
+Generate a Sanctum API token in the Databasement UI under **Settings → API Tokens**
+and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
+
+---
+
+## Label reference
+
+| Label | Required | Default | Description |
+|---|---|---|---|
+| `databasement.enable` | ✓ | — | Must be `"true"` to activate |
+| `databasement.type` | ✓ | — | `mysql` · `postgres` · `mongodb` · `redis` · `sqlite` |
+| `databasement.name` | | container name | Name shown in Databasement |
+| `databasement.host` | | container name | Hostname / IP of the database |
+| `databasement.port` | | type default | Port number |
+| `databasement.username` | | — | Database username |
+| `databasement.password` | | — | Database password |
+| `databasement.description` | | — | Free-text description |
+| `databasement.dump-flags` | | — | Extra flags passed to the dump command |
+| `databasement.schedule` | ✓ | — | Name of an existing Databasement backup schedule |
+| `databasement.volume` | ✓ | — | Name of an existing Databasement storage volume |
+| `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern |
+| `databasement.retention` | | `forever` | `forever` · `days` · `gfs` |
+| `databasement.retention-days` | | — | Number of days (requires `retention: days`) |
+
+A backup configuration is created for every registered server — **`databasement.schedule`
+and `databasement.volume` are required**.
+
+Default ports: `mysql` → 3306 · `postgres` → 5432 · `mongodb` → 27017 · `redis` → 6379
+
+---
+
+## Environment variables
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `DATABASEMENT_URL` | ✓ | — | Base URL of your Databasement instance (no trailing slash) |
+| `DATABASEMENT_API_KEY` | ✓ | — | Sanctum API token |
+| `DELETE_ON_STOP` | | `true` | Delete the server when its container stops |
+| `LOG_LEVEL` | | `info` | `debug` · `info` · `warn` · `error` |
+| `DOCKER_HOST` | | default socket | Override the Docker socket path |
+
+---
+
+## Building locally
+
+```sh
+go build -o databasewatcher ./cmd/databasewatcher
+```
+
+Or with Docker:
+
+```sh
+docker build -t databasewatcher .
+```
+
+---
+
+## License
+
+[MIT](LICENSE)

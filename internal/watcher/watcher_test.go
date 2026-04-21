@@ -1,0 +1,233 @@
+package watcher
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"testing"
+
+	dockertypes "github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/events"
+
+	"github.com/sebastianfs82/databasewatcher/internal/reconciler"
+)
+
+// fakes ------------------------------------------------------------------
+
+type fakeDocker struct {
+	containers []dockertypes.Container
+	inspectFn  func(id string) (dockertypes.ContainerJSON, error)
+	eventsCh   chan events.Message
+	errCh      chan error
+}
+
+func newFakeDocker() *fakeDocker {
+	return &fakeDocker{
+		eventsCh: make(chan events.Message),
+		errCh:    make(chan error),
+	}
+}
+
+func (f *fakeDocker) ContainerList(_ context.Context, _ container.ListOptions) ([]dockertypes.Container, error) {
+	return f.containers, nil
+}
+
+func (f *fakeDocker) ContainerInspect(_ context.Context, id string) (dockertypes.ContainerJSON, error) {
+	if f.inspectFn != nil {
+		return f.inspectFn(id)
+	}
+	return dockertypes.ContainerJSON{
+		ContainerJSONBase: &dockertypes.ContainerJSONBase{
+			ID:   id,
+			Name: "/" + id,
+		},
+		Config: &container.Config{Labels: map[string]string{}},
+	}, nil
+}
+
+func (f *fakeDocker) Events(_ context.Context, _ events.ListOptions) (<-chan events.Message, <-chan error) {
+	return f.eventsCh, f.errCh
+}
+
+type fakeReconciler struct {
+	reconciled   []reconciler.ContainerInfo
+	removed      []string
+	orphaned     [][]string
+	reconcileErr error
+	removeErr    error
+}
+
+func (f *fakeReconciler) Reconcile(c reconciler.ContainerInfo) error {
+	f.reconciled = append(f.reconciled, c)
+	return f.reconcileErr
+}
+
+func (f *fakeReconciler) Remove(containerID string) error {
+	f.removed = append(f.removed, containerID)
+	return f.removeErr
+}
+
+func (f *fakeReconciler) CleanupOrphans(ids []string) error {
+	f.orphaned = append(f.orphaned, ids)
+	return nil
+}
+
+var discardLogger = slog.New(slog.NewTextHandler(noopWriter{}, nil))
+
+type noopWriter struct{}
+
+func (noopWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+// newTestWatcher creates a Watcher with fake dependencies.
+func newTestWatcher(d dockerAPI, r reconcilerAPI, deleteOnStop bool) *Watcher {
+	return &Watcher{
+		docker:       d,
+		reconciler:   r,
+		logger:       discardLogger,
+		deleteOnStop: deleteOnStop,
+	}
+}
+
+// tests ------------------------------------------------------------------
+
+func TestHandleEvent_StartReconciles(t *testing.T) {
+	d := newFakeDocker()
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, true)
+
+	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
+		return dockertypes.ContainerJSON{
+			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
+			Config: &container.Config{
+				Labels: map[string]string{
+					"databasement.enable": "true",
+					"databasement.type":   "mysql",
+				},
+			},
+		}, nil
+	}
+
+	w.handleEvent(context.Background(), events.Message{
+		Action: events.ActionStart,
+		Actor:  events.Actor{ID: "abc123def456789", Attributes: map[string]string{"name": "mydb"}},
+	})
+
+	if len(r.reconciled) != 1 {
+		t.Fatalf("expected 1 reconcile call, got %d", len(r.reconciled))
+	}
+	if r.reconciled[0].Name != "mydb" {
+		t.Errorf("reconciled container name: got %q, want %q", r.reconciled[0].Name, "mydb")
+	}
+}
+
+func TestHandleEvent_DieDeletesWhenEnabled(t *testing.T) {
+	d := newFakeDocker()
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, true)
+
+	w.handleEvent(context.Background(), events.Message{
+		Action: events.ActionDie,
+		Actor:  events.Actor{ID: "abc123def456789", Attributes: map[string]string{"name": "mydb"}},
+	})
+
+	if len(r.removed) != 1 || r.removed[0] != "abc123def456789" {
+		t.Errorf("expected Remove(abc123def456789), got %v", r.removed)
+	}
+}
+
+func TestHandleEvent_DieSkipsWhenDeleteOnStopFalse(t *testing.T) {
+	d := newFakeDocker()
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, false)
+
+	w.handleEvent(context.Background(), events.Message{
+		Action: events.ActionDie,
+		Actor:  events.Actor{ID: "abc123def456789", Attributes: map[string]string{"name": "mydb"}},
+	})
+
+	if len(r.removed) != 0 {
+		t.Errorf("expected no Remove calls, got %v", r.removed)
+	}
+}
+
+func TestHandleEvent_StartInspectError_DoesNotReconcile(t *testing.T) {
+	d := newFakeDocker()
+	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
+		return dockertypes.ContainerJSON{}, errors.New("daemon unavailable")
+	}
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, true)
+
+	// should not panic or call Reconcile
+	w.handleEvent(context.Background(), events.Message{
+		Action: events.ActionStart,
+		Actor:  events.Actor{ID: "abc123def456789", Attributes: map[string]string{"name": "mydb"}},
+	})
+
+	if len(r.reconciled) != 0 {
+		t.Errorf("expected no reconcile calls on inspect error, got %d", len(r.reconciled))
+	}
+}
+
+func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
+	d := newFakeDocker()
+	d.containers = []dockertypes.Container{
+		{ID: "running-id-12345"},
+	}
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, true)
+
+	if err := w.reconcileRunning(context.Background()); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(r.reconciled) != 1 {
+		t.Errorf("expected 1 reconcile call, got %d", len(r.reconciled))
+	}
+	if len(r.orphaned) != 1 || len(r.orphaned[0]) != 1 || r.orphaned[0][0] != "running-id-12345" {
+		t.Errorf("unexpected orphaned call: %v", r.orphaned)
+	}
+}
+
+func TestReconcileRunning_SkipsOrphanCleanupWhenDeleteOnStopFalse(t *testing.T) {
+	d := newFakeDocker()
+	d.containers = []dockertypes.Container{{ID: "abc123"}}
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, false)
+
+	if err := w.reconcileRunning(context.Background()); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(r.orphaned) != 0 {
+		t.Errorf("expected no CleanupOrphans calls, got %d", len(r.orphaned))
+	}
+}
+
+func TestRun_CancelledContextReturns(t *testing.T) {
+	d := newFakeDocker()
+	r := &fakeReconciler{}
+	w := newTestWatcher(d, r, true)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancel immediately
+
+	err := w.Run(ctx)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled or nil, got %v", err)
+	}
+}
+
+func TestShortID(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"abc123def456789xyz", "abc123def456"},
+		{"short", "short"},
+		{"exactly12ch", "exactly12ch"},
+	}
+	for _, tc := range cases {
+		if got := shortID(tc.in); got != tc.want {
+			t.Errorf("shortID(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

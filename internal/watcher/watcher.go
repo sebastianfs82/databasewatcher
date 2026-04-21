@@ -1,0 +1,182 @@
+package watcher
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"time"
+
+	dockertypes "github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/events"
+	"github.com/docker/docker/api/types/filters"
+	dockerclient "github.com/docker/docker/client"
+
+	"github.com/sebastianfs82/databasewatcher/internal/reconciler"
+)
+
+// dockerAPI is the subset of the Docker client used by the Watcher.
+// *dockerclient.Client satisfies this interface.
+type dockerAPI interface {
+	ContainerList(ctx context.Context, opts container.ListOptions) ([]dockertypes.Container, error)
+	ContainerInspect(ctx context.Context, containerID string) (dockertypes.ContainerJSON, error)
+	Events(ctx context.Context, opts events.ListOptions) (<-chan events.Message, <-chan error)
+}
+
+// reconcilerAPI is the subset of *reconciler.Reconciler used by the Watcher.
+type reconcilerAPI interface {
+	Reconcile(container reconciler.ContainerInfo) error
+	Remove(containerID string) error
+	CleanupOrphans(runningContainerIDs []string) error
+}
+
+// Watcher listens to Docker events and reconciles Databasement database servers.
+type Watcher struct {
+	docker       dockerAPI
+	reconciler   reconcilerAPI
+	logger       *slog.Logger
+	deleteOnStop bool
+}
+
+// New creates a Watcher.
+func New(dockerClient *dockerclient.Client, rec *reconciler.Reconciler, logger *slog.Logger, deleteOnStop bool) *Watcher {
+	return &Watcher{
+		docker:       dockerClient,
+		reconciler:   rec,
+		logger:       logger,
+		deleteOnStop: deleteOnStop,
+	}
+}
+
+// Run performs an initial reconciliation of all running containers, then
+// watches Docker events until the context is cancelled or an error occurs.
+// The caller should restart Run on non-context errors to handle reconnects.
+func (w *Watcher) Run(ctx context.Context) error {
+	w.logger.Info("performing initial reconciliation of running containers")
+	if err := w.reconcileRunning(ctx); err != nil {
+		// Log but don't abort — we still want to watch live events.
+		w.logger.Error("initial reconciliation failed", "error", err)
+	}
+
+	f := filters.NewArgs(
+		filters.Arg("type", string(events.ContainerEventType)),
+	)
+	eventCh, errCh := w.docker.Events(ctx, events.ListOptions{Filters: f})
+
+	w.logger.Info("watching Docker events")
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-errCh:
+			return err
+		case event, ok := <-eventCh:
+			if !ok {
+				return nil
+			}
+			w.handleEvent(ctx, event)
+		}
+	}
+}
+
+// handleEvent dispatches a Docker container event to the appropriate action.
+func (w *Watcher) handleEvent(ctx context.Context, event events.Message) {
+	shortID := shortID(string(event.Actor.ID))
+	name := event.Actor.Attributes["name"]
+
+	switch event.Action {
+	case events.ActionStart:
+		w.logger.Debug("container started", "id", shortID, "name", name)
+		info, err := w.inspectContainer(ctx, string(event.Actor.ID))
+		if err != nil {
+			w.logger.Error("inspect container on start",
+				"id", shortID, "name", name, "error", err)
+			return
+		}
+		if err := w.reconciler.Reconcile(*info); err != nil {
+			w.logger.Error("reconcile container",
+				"id", shortID, "name", name, "error", err)
+		}
+
+	case events.ActionDie:
+		if !w.deleteOnStop {
+			return
+		}
+		w.logger.Debug("container died", "id", shortID, "name", name)
+		if err := w.reconciler.Remove(string(event.Actor.ID)); err != nil {
+			w.logger.Error("remove database server on container die",
+				"id", shortID, "name", name, "error", err)
+		}
+	}
+}
+
+// reconcileRunning reconciles all currently running containers and, when
+// deleteOnStop is enabled, removes orphaned servers for stopped containers.
+func (w *Watcher) reconcileRunning(ctx context.Context) error {
+	containers, err := w.docker.ContainerList(ctx, container.ListOptions{})
+	if err != nil {
+		return err
+	}
+
+	var runningIDs []string
+	for _, c := range containers {
+		runningIDs = append(runningIDs, c.ID)
+		info, err := w.inspectContainer(ctx, c.ID)
+		if err != nil {
+			w.logger.Error("inspect container during initial reconcile",
+				"id", shortID(c.ID), "error", err)
+			continue
+		}
+		if err := w.reconciler.Reconcile(*info); err != nil {
+			w.logger.Warn("reconcile existing container",
+				"id", shortID(c.ID), "name", info.Name, "error", err)
+		}
+	}
+
+	if w.deleteOnStop {
+		if err := w.reconciler.CleanupOrphans(runningIDs); err != nil {
+			w.logger.Error("cleanup orphaned servers", "error", err)
+		}
+	}
+
+	return nil
+}
+
+// inspectContainer fetches full container details and returns a ContainerInfo.
+func (w *Watcher) inspectContainer(ctx context.Context, containerID string) (*reconciler.ContainerInfo, error) {
+	details, err := w.docker.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return nil, err
+	}
+
+	var labels map[string]string
+	if details.Config != nil {
+		labels = details.Config.Labels
+	}
+	if labels == nil {
+		labels = map[string]string{}
+	}
+
+	return &reconciler.ContainerInfo{
+		ID:     containerID,
+		Name:   strings.TrimPrefix(details.Name, "/"),
+		Labels: labels,
+	}, nil
+}
+
+// shortID returns the first 12 characters of a container ID for log output.
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+// retryDelay returns an exponential back-off capped at 60 seconds.
+func retryDelay(attempt int) time.Duration {
+	d := time.Duration(1<<uint(attempt)) * time.Second
+	if d > 60*time.Second {
+		d = 60 * time.Second
+	}
+	return d
+}

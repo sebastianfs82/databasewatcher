@@ -1,0 +1,19 @@
+services:
+  databasewatcher:
+    image: ghcr.io/sebastianfs82/databasewatcher:latest
+    # build: .   # uncomment to build locally instead
+    environment:
+      # Required: base URL of your Databasement instance (no trailing slash).
+      DATABASEMENT_URL: https://databasement.example.com
+      # Required: Sanctum API token — generate one in the Databasement settings.
+      # Set via .env file or export before running docker compose up.
+      DATABASEMENT_API_KEY: ${DATABASEMENT_API_KEY}
+      # Optional: remove managed database servers when their container stops.
+      # Set to "false" to keep servers after container shutdown (default: true).
+      DELETE_ON_STOP: "true"
+      # Optional: log verbosity — debug | info | warn | error (default: info).
+      LOG_LEVEL: info
+    volumes:
+      # Read-only access to the Docker socket is sufficient.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
