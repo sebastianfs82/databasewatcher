@@ -17,6 +17,7 @@ vet:
 	go vet ./...
 
 lint: vet
+	golangci-lint run
 
 tidy:
 	go mod tidy

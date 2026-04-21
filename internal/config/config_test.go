@@ -41,8 +41,12 @@ func TestLoad_TrimsTrailingSlashFromURL(t *testing.T) {
 func TestLoad_Defaults(t *testing.T) {
 	t.Setenv("DATABASEMENT_URL", "https://example.com")
 	t.Setenv("DATABASEMENT_API_KEY", "key")
-	os.Unsetenv("DELETE_ON_STOP")
-	os.Unsetenv("LOG_LEVEL")
+	if err := os.Unsetenv("DELETE_ON_STOP"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Unsetenv("LOG_LEVEL"); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg, err := Load()
 	if err != nil {

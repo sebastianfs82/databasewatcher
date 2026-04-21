@@ -60,7 +60,7 @@ func (c *Client) do(method, path string, body any) (*http.Response, error) {
 func checkStatus(resp *http.Response, expected int) error {
 	if resp.StatusCode != expected {
 		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return fmt.Errorf("unexpected HTTP %d: %s", resp.StatusCode, string(body))
 	}
 	return nil
@@ -69,7 +69,7 @@ func checkStatus(resp *http.Response, expected int) error {
 // decodeJSON decodes the response body as JSON into T and closes the body.
 func decodeJSON[T any](resp *http.Response) (T, error) {
 	var result T
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return result, fmt.Errorf("decode response JSON: %w", err)
 	}
@@ -177,7 +177,7 @@ func (c *Client) DeleteDatabaseServer(id string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return checkStatus(resp, http.StatusNoContent)
 }
 

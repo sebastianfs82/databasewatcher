@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"time"
 
 	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -170,13 +169,4 @@ func shortID(id string) string {
 		return id[:12]
 	}
 	return id
-}
-
-// retryDelay returns an exponential back-off capped at 60 seconds.
-func retryDelay(attempt int) time.Duration {
-	d := time.Duration(1<<uint(attempt)) * time.Second
-	if d > 60*time.Second {
-		d = 60 * time.Second
-	}
-	return d
 }

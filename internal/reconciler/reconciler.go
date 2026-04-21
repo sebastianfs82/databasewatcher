@@ -270,13 +270,6 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 	return req, nil
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // shortID returns the first 12 characters of a container ID for log output.
 func shortID(id string) string {
 	if len(id) > 12 {
