@@ -45,7 +45,7 @@ func main() {
 		logger.Error("failed to create Docker client", "error", err)
 		os.Exit(1)
 	}
-	defer docker.Close()
+	defer func() { _ = docker.Close() }()
 
 	databasementClient := client.New(cfg.DatabasementURL, cfg.DatabasementAPIKey)
 	rec := reconciler.New(databasementClient, logger)
