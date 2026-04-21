@@ -19,8 +19,4 @@ RUN apk --no-cache add ca-certificates
 WORKDIR /app
 COPY --from=builder /app/databasewatcher .
 
-# Run as non-root; note that access to the Docker socket is controlled by the
-# supplemental group mapping in the compose file (or a --group-add entry).
-USER nobody
-
 ENTRYPOINT ["/app/databasewatcher"]
