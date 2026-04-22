@@ -56,6 +56,7 @@ type fakeReconciler struct {
 	disabled        []string
 	orphaned        [][]string
 	disabledOrphans [][]string
+	cached          []reconciler.ContainerInfo
 	reconcileErr    error
 	removeErr       error
 }
@@ -83,6 +84,10 @@ func (f *fakeReconciler) CleanupOrphans(ids []string) error {
 func (f *fakeReconciler) DisableOrphans(ids []string) error {
 	f.disabledOrphans = append(f.disabledOrphans, ids)
 	return nil
+}
+
+func (f *fakeReconciler) CacheCredentials(c reconciler.ContainerInfo) {
+	f.cached = append(f.cached, c)
 }
 
 var discardLogger = slog.New(slog.NewTextHandler(noopWriter{}, nil))
@@ -189,7 +194,7 @@ func TestHandleEvent_StartInspectError_DoesNotReconcile(t *testing.T) {
 func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 	d := newFakeDocker()
 	d.containers = []dockertypes.Container{
-		{ID: "running-id-12345"},
+		{ID: "running-id-12345", State: "running"},
 	}
 	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
 		return dockertypes.ContainerJSON{
@@ -216,7 +221,7 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 
 func TestReconcileRunning_DisablesOrphansWhenDeleteOnStopFalse(t *testing.T) {
 	d := newFakeDocker()
-	d.containers = []dockertypes.Container{{ID: "abc123"}}
+	d.containers = []dockertypes.Container{{ID: "abc123", State: "running"}}
 	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
 		return dockertypes.ContainerJSON{
 			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},

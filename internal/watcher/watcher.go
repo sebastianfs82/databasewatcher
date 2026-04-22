@@ -28,6 +28,7 @@ type reconcilerAPI interface {
 	Reconcile(container reconciler.ContainerInfo) error
 	Remove(containerID string) error
 	Disable(containerID string) error
+	CacheCredentials(container reconciler.ContainerInfo)
 	CleanupOrphans(runningContainerIDs []string) error
 	DisableOrphans(runningContainerIDs []string) error
 }
@@ -145,7 +146,10 @@ func (w *Watcher) handleEvent(ctx context.Context, event events.Message) {
 // deleteOnStop is enabled orphaned servers are deleted; otherwise they are
 // disabled (backups_enabled=false) so they can be re-enabled on container restart.
 func (w *Watcher) reconcileRunning(ctx context.Context) error {
-	containers, err := w.docker.ContainerList(ctx, container.ListOptions{})
+	// List ALL containers (running and stopped) so we can populate the credential
+	// cache for stopped containers. Without this, Disable/DisableOrphans would
+	// have no username after a watcher restart and skip postgres/mysql servers.
+	containers, err := w.docker.ContainerList(ctx, container.ListOptions{All: true})
 	if err != nil {
 		return err
 	}
@@ -154,10 +158,19 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 	for _, c := range containers {
 		info, err := w.inspectContainer(ctx, c.ID)
 		if err != nil {
-			w.logger.Error("inspect container during initial reconcile",
+			w.logger.Error("inspect container during reconcile",
 				"id", shortID(c.ID), "error", err)
 			continue
 		}
+
+		// Always cache credentials so Disable/DisableOrphans have them available
+		// even when the container is stopped or has enable=false.
+		w.reconciler.CacheCredentials(*info)
+
+		if c.State != "running" {
+			continue
+		}
+
 		if err := w.reconciler.Reconcile(*info); err != nil {
 			w.logger.Warn("reconcile existing container",
 				"id", shortID(c.ID), "name", info.Name, "error", err)
