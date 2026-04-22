@@ -120,7 +120,7 @@ func TestHandleEvent_StartReconciles(t *testing.T) {
 			Config: &container.Config{
 				Labels: map[string]string{
 					"databasement.enabled": "true",
-					"databasement.type":   "mysql",
+					"databasement.type":    "mysql",
 				},
 			},
 		}, nil
