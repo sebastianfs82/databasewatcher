@@ -15,7 +15,8 @@ type Config struct {
 	// DatabasementAPIKey is the Sanctum API token used for all API calls.
 	DatabasementAPIKey string
 	// DeleteOnStop controls whether database servers are deleted when their
-	// container stops or dies. Defaults to true.
+	// container stops or dies. When false (default), servers are disabled instead
+	// (backups_enabled=false) and re-enabled when the container restarts.
 	DeleteOnStop bool
 	// LogLevel controls verbosity: debug, info, warn, error. Defaults to info.
 	LogLevel string
@@ -29,7 +30,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		DatabasementURL:    strings.TrimRight(getEnv("DATABASEMENT_URL", ""), "/"),
 		DatabasementAPIKey: getEnv("DATABASEMENT_API_KEY", ""),
-		DeleteOnStop:       getEnvBool("DELETE_ON_STOP", true),
+		DeleteOnStop:       getEnvBool("DELETE_ON_STOP", false),
 		LogLevel:           getEnv("LOG_LEVEL", "info"),
 		ReconcileInterval:  getEnvDuration("RECONCILE_INTERVAL", 5*time.Minute),
 	}

@@ -8,9 +8,9 @@ services:
       # Required: Sanctum API token — generate one in the Databasement settings.
       # Set via .env file or export before running docker compose up.
       DATABASEMENT_API_KEY: ${DATABASEMENT_API_KEY}
-      # Optional: remove managed database servers when their container stops.
-      # Set to "false" to keep servers after container shutdown (default: true).
-      DELETE_ON_STOP: "true"
+      # Optional: delete managed database servers when their container stops.
+      # When false (default), servers are disabled instead and re-enabled on restart.
+      DELETE_ON_STOP: "false"
       # Optional: log verbosity — debug | info | warn | error (default: info).
       LOG_LEVEL: info
     volumes:

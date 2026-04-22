@@ -9,12 +9,15 @@ including optional backup schedule configuration — all driven by Docker labels
 ## How it works
 
 1. On startup, databasewatcher reconciles all currently running containers that
-   carry the `databasement.enable=true` label, then removes any orphaned
-   Databasement servers whose container is no longer running.
+   carry the `databasement.enable=true` label, then disables any managed
+   Databasement servers whose container is no longer running (or deletes them
+   when `DELETE_ON_STOP=true`).
 2. When a container **starts**, its labels are read and the corresponding
-   database server is created (or updated) in Databasement via the REST API.
-3. When a container **stops or dies**, the managed server is deleted
-   (configurable via `DELETE_ON_STOP`).
+   database server is created (or updated, and re-enabled) in Databasement via
+   the REST API.
+3. When a container **stops or dies**, the managed server is **disabled**
+   (`backups_enabled=false`) by default. Set `DELETE_ON_STOP=true` to delete
+   instead.
 
 The `managed_by` field (`docker:<container-id>`) is written to every server
 databasewatcher creates so it never touches manually managed servers.
@@ -89,7 +92,7 @@ Default ports: `mysql` → 3306 · `postgres` → 5432 · `mongodb` → 27017 ·
 |---|---|---|---|
 | `DATABASEMENT_URL` | ✓ | — | Base URL of your Databasement instance (no trailing slash) |
 | `DATABASEMENT_API_KEY` | ✓ | — | Sanctum API token |
-| `DELETE_ON_STOP` | | `true` | Delete the server when its container stops |
+| `DELETE_ON_STOP` | | `false` | Delete the server when its container stops (default: disable it instead) |
 | `LOG_LEVEL` | | `info` | `debug` · `info` · `warn` · `error` |
 | `DOCKER_HOST` | | default socket | Override the Docker socket path |
 | `RECONCILE_INTERVAL` | | `5m` | How often a full reconciliation is run (e.g. `1m`, `10m`, `0` to disable) |

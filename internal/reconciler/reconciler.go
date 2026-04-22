@@ -98,6 +98,38 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 	return nil
 }
 
+// Disable sets BackupsEnabled to false on the Databasement database server owned
+// by the given container ID. If no such server exists or backups are already
+// disabled, the call is a no-op.
+func (r *Reconciler) Disable(containerID string) error {
+	managedBy := managedByPrefix + containerID
+	existing, err := r.client.FindDatabaseServerByManagedBy(managedBy)
+	if err != nil {
+		return fmt.Errorf("look up server for container %s: %w", shortID(containerID), err)
+	}
+	if existing == nil || !existing.BackupsEnabled {
+		return nil
+	}
+
+	r.logger.Info("disabling database server",
+		"container_id", shortID(containerID),
+		"server_id", existing.ID,
+		"server_name", existing.Name,
+	)
+	req := client.SaveDatabaseServerRequest{
+		Name:           existing.Name,
+		DatabaseType:   existing.DatabaseType,
+		Host:           existing.Host,
+		Port:           existing.Port,
+		Description:    existing.Description,
+		BackupsEnabled: false,
+		ManagedBy:      existing.ManagedBy,
+		Backups:        existing.Backups,
+	}
+	_, err = r.client.UpdateDatabaseServer(existing.ID, req)
+	return err
+}
+
 // Remove deletes the Databasement database server owned by the given container ID.
 // If no such server exists the call is a no-op.
 func (r *Reconciler) Remove(containerID string) error {
@@ -148,6 +180,57 @@ func (r *Reconciler) CleanupOrphans(runningContainerIDs []string) error {
 		)
 		if err := r.client.DeleteDatabaseServer(srv.ID); err != nil {
 			r.logger.Error("failed to delete orphaned server",
+				"server_id", srv.ID,
+				"error", err,
+			)
+		}
+	}
+	return nil
+}
+
+// DisableOrphans sets BackupsEnabled to false on managed database servers whose
+// container IDs are not present in runningContainerIDs. This is called on startup
+// and during periodic reconciliation when deleteOnStop is false.
+func (r *Reconciler) DisableOrphans(runningContainerIDs []string) error {
+	running := make(map[string]struct{}, len(runningContainerIDs))
+	for _, id := range runningContainerIDs {
+		running[id] = struct{}{}
+	}
+
+	servers, err := r.client.ListDatabaseServers()
+	if err != nil {
+		return fmt.Errorf("list database servers: %w", err)
+	}
+
+	for _, srv := range servers {
+		if !strings.HasPrefix(srv.ManagedBy, managedByPrefix) {
+			continue
+		}
+		containerID := strings.TrimPrefix(srv.ManagedBy, managedByPrefix)
+		if _, ok := running[containerID]; ok {
+			continue
+		}
+		if !srv.BackupsEnabled {
+			continue // already disabled
+		}
+
+		r.logger.Info("disabling orphaned database server",
+			"server_id", srv.ID,
+			"server_name", srv.Name,
+			"container_id", shortID(containerID),
+		)
+		req := client.SaveDatabaseServerRequest{
+			Name:           srv.Name,
+			DatabaseType:   srv.DatabaseType,
+			Host:           srv.Host,
+			Port:           srv.Port,
+			Description:    srv.Description,
+			BackupsEnabled: false,
+			ManagedBy:      srv.ManagedBy,
+			Backups:        srv.Backups,
+		}
+		if _, err := r.client.UpdateDatabaseServer(srv.ID, req); err != nil {
+			r.logger.Error("failed to disable orphaned server",
 				"server_id", srv.ID,
 				"error", err,
 			)

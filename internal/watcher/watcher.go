@@ -27,7 +27,9 @@ type dockerAPI interface {
 type reconcilerAPI interface {
 	Reconcile(container reconciler.ContainerInfo) error
 	Remove(containerID string) error
+	Disable(containerID string) error
 	CleanupOrphans(runningContainerIDs []string) error
+	DisableOrphans(runningContainerIDs []string) error
 }
 
 // Watcher listens to Docker events and reconciles Databasement database servers.
@@ -115,19 +117,24 @@ func (w *Watcher) handleEvent(ctx context.Context, event events.Message) {
 		}
 
 	case events.ActionDie:
-		if !w.deleteOnStop {
-			return
-		}
 		w.logger.Debug("container died", "id", shortID, "name", name)
-		if err := w.reconciler.Remove(string(event.Actor.ID)); err != nil {
-			w.logger.Error("remove database server on container die",
-				"id", shortID, "name", name, "error", err)
+		if w.deleteOnStop {
+			if err := w.reconciler.Remove(string(event.Actor.ID)); err != nil {
+				w.logger.Error("remove database server on container die",
+					"id", shortID, "name", name, "error", err)
+			}
+		} else {
+			if err := w.reconciler.Disable(string(event.Actor.ID)); err != nil {
+				w.logger.Error("disable database server on container die",
+					"id", shortID, "name", name, "error", err)
+			}
 		}
 	}
 }
 
-// reconcileRunning reconciles all currently running containers and, when
-// deleteOnStop is enabled, removes orphaned servers for stopped containers.
+// reconcileRunning reconciles all currently running containers. When
+// deleteOnStop is enabled orphaned servers are deleted; otherwise they are
+// disabled (backups_enabled=false) so they can be re-enabled on container restart.
 func (w *Watcher) reconcileRunning(ctx context.Context) error {
 	containers, err := w.docker.ContainerList(ctx, container.ListOptions{})
 	if err != nil {
@@ -152,6 +159,10 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 	if w.deleteOnStop {
 		if err := w.reconciler.CleanupOrphans(runningIDs); err != nil {
 			w.logger.Error("cleanup orphaned servers", "error", err)
+		}
+	} else {
+		if err := w.reconciler.DisableOrphans(runningIDs); err != nil {
+			w.logger.Error("disable orphaned servers", "error", err)
 		}
 	}
 

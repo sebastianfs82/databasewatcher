@@ -80,8 +80,8 @@ func TestLoad_DeleteOnStopInvalidValueUsesDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// falls back to the default (true)
-	if !cfg.DeleteOnStop {
-		t.Error("DeleteOnStop: expected fallback to true for invalid value")
+	// falls back to the default (false)
+	if cfg.DeleteOnStop {
+		t.Error("DeleteOnStop: expected fallback to false for invalid value")
 	}
 }

@@ -51,11 +51,13 @@ func (f *fakeDocker) Events(_ context.Context, _ events.ListOptions) (<-chan eve
 }
 
 type fakeReconciler struct {
-	reconciled   []reconciler.ContainerInfo
-	removed      []string
-	orphaned     [][]string
-	reconcileErr error
-	removeErr    error
+	reconciled      []reconciler.ContainerInfo
+	removed         []string
+	disabled        []string
+	orphaned        [][]string
+	disabledOrphans [][]string
+	reconcileErr    error
+	removeErr       error
 }
 
 func (f *fakeReconciler) Reconcile(c reconciler.ContainerInfo) error {
@@ -68,8 +70,18 @@ func (f *fakeReconciler) Remove(containerID string) error {
 	return f.removeErr
 }
 
+func (f *fakeReconciler) Disable(containerID string) error {
+	f.disabled = append(f.disabled, containerID)
+	return nil
+}
+
 func (f *fakeReconciler) CleanupOrphans(ids []string) error {
 	f.orphaned = append(f.orphaned, ids)
+	return nil
+}
+
+func (f *fakeReconciler) DisableOrphans(ids []string) error {
+	f.disabledOrphans = append(f.disabledOrphans, ids)
 	return nil
 }
 
@@ -137,7 +149,7 @@ func TestHandleEvent_DieDeletesWhenEnabled(t *testing.T) {
 	}
 }
 
-func TestHandleEvent_DieSkipsWhenDeleteOnStopFalse(t *testing.T) {
+func TestHandleEvent_DieDisablesWhenDeleteOnStopFalse(t *testing.T) {
 	d := newFakeDocker()
 	r := &fakeReconciler{}
 	w := newTestWatcher(d, r, false)
@@ -149,6 +161,9 @@ func TestHandleEvent_DieSkipsWhenDeleteOnStopFalse(t *testing.T) {
 
 	if len(r.removed) != 0 {
 		t.Errorf("expected no Remove calls, got %v", r.removed)
+	}
+	if len(r.disabled) != 1 || r.disabled[0] != "abc123def456789" {
+		t.Errorf("expected Disable(abc123def456789), got %v", r.disabled)
 	}
 }
 
@@ -191,7 +206,7 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 	}
 }
 
-func TestReconcileRunning_SkipsOrphanCleanupWhenDeleteOnStopFalse(t *testing.T) {
+func TestReconcileRunning_DisablesOrphansWhenDeleteOnStopFalse(t *testing.T) {
 	d := newFakeDocker()
 	d.containers = []dockertypes.Container{{ID: "abc123"}}
 	r := &fakeReconciler{}
@@ -203,6 +218,9 @@ func TestReconcileRunning_SkipsOrphanCleanupWhenDeleteOnStopFalse(t *testing.T) 
 
 	if len(r.orphaned) != 0 {
 		t.Errorf("expected no CleanupOrphans calls, got %d", len(r.orphaned))
+	}
+	if len(r.disabledOrphans) != 1 {
+		t.Errorf("expected 1 DisableOrphans call, got %d", len(r.disabledOrphans))
 	}
 }
 
