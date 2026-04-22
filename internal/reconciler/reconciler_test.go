@@ -525,7 +525,7 @@ func TestCleanupOrphans_RemovesStaleServers(t *testing.T) {
 func TestDisable_SetsBackupsEnabledFalse(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", Name: "mydb", DatabaseType: "postgres", Host: "db", Port: 5432,
+			{ID: "srv-1", Name: "mydb", DatabaseType: "mongodb", Host: "db", Port: 27017,
 				ManagedBy: "databasewatcher", BackupsEnabled: true},
 		},
 	}

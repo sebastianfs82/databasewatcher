@@ -47,6 +47,10 @@ type ClientAPI interface {
 type Reconciler struct {
 	client ClientAPI
 	logger *slog.Logger
+	// usernames caches the username label per server name so that Disable and
+	// DisableOrphans can include it in the update request without needing the
+	// API to return it (the API response omits the credential fields).
+	usernames map[string]string
 }
 
 // ServerName returns the Databasement server name for a container: the value of
@@ -60,7 +64,7 @@ func ServerName(c ContainerInfo) string {
 
 // New creates a Reconciler using the provided Databasement client.
 func New(c ClientAPI, logger *slog.Logger) *Reconciler {
-	return &Reconciler{client: c, logger: logger}
+	return &Reconciler{client: c, logger: logger, usernames: make(map[string]string)}
 }
 
 // Reconcile creates or updates a Databasement database server for the given
@@ -75,6 +79,10 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 		return fmt.Errorf("build request for container %q: %w", container.Name, err)
 	}
 	req.ManagedBy = managedByValue
+
+	// Cache the username so Disable/DisableOrphans can include it in update
+	// requests (the API response does not return credential fields).
+	r.usernames[req.Name] = req.Username
 
 	existing, err := r.client.FindDatabaseServerByManagedByAndName(managedByValue, req.Name)
 	if err != nil {
@@ -117,6 +125,17 @@ func (r *Reconciler) Disable(serverName string) error {
 		return nil
 	}
 
+	// The API response does not include credentials; look them up in the cache
+	// populated the last time this server was reconciled from container labels.
+	username := r.usernames[serverName]
+	if username == "" && needsUsername(existing.DatabaseType) {
+		r.logger.Warn("cannot disable server: username not in cache (watcher restarted while container was stopped)",
+			"server_name", serverName,
+			"database_type", existing.DatabaseType,
+		)
+		return nil
+	}
+
 	r.logger.Info("disabling database server",
 		"server_name", serverName,
 		"server_id", existing.ID,
@@ -126,6 +145,7 @@ func (r *Reconciler) Disable(serverName string) error {
 		DatabaseType:   existing.DatabaseType,
 		Host:           existing.Host,
 		Port:           existing.Port,
+		Username:       username,
 		Description:    existing.Description,
 		BackupsEnabled: false,
 		ManagedBy:      existing.ManagedBy,
@@ -214,6 +234,15 @@ func (r *Reconciler) DisableOrphans(runningServerNames []string) error {
 			continue // already disabled
 		}
 
+		username := r.usernames[srv.Name]
+		if username == "" && needsUsername(srv.DatabaseType) {
+			r.logger.Warn("cannot disable orphaned server: username not in cache (watcher restarted while container was stopped)",
+				"server_name", srv.Name,
+				"database_type", srv.DatabaseType,
+			)
+			continue
+		}
+
 		r.logger.Info("disabling orphaned database server",
 			"server_id", srv.ID,
 			"server_name", srv.Name,
@@ -223,6 +252,7 @@ func (r *Reconciler) DisableOrphans(runningServerNames []string) error {
 			DatabaseType:   srv.DatabaseType,
 			Host:           srv.Host,
 			Port:           srv.Port,
+			Username:       username,
 			Description:    srv.Description,
 			BackupsEnabled: false,
 			ManagedBy:      srv.ManagedBy,
@@ -382,4 +412,10 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 	req.Backups = []client.Backup{backup}
 
 	return req, nil
+}
+
+// needsUsername reports whether the Databasement API requires a non-empty
+// username field for the given database type (mysql and postgres only).
+func needsUsername(dbType string) bool {
+	return dbType == "mysql" || dbType == "postgres"
 }
