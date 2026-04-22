@@ -126,7 +126,7 @@ func (r *Reconciler) saveCredentials() {
 // CacheCredentials stores the username from the container's labels so that
 // Disable and DisableOrphans can include it in update requests even after a
 // watcher restart or when the container is no longer running. It is safe to
-// call for any container regardless of whether databasement.enable is set.
+// call for any container regardless of whether databasement.enabled is set.
 func (r *Reconciler) CacheCredentials(c ContainerInfo) {
 	name := c.Labels[labelPrefix+"name"]
 	if name == "" {
@@ -141,9 +141,9 @@ func (r *Reconciler) CacheCredentials(c ContainerInfo) {
 }
 
 // Reconcile creates or updates a Databasement database server for the given
-// container if it carries the databasement.enable=true label.
+// container if it carries the databasement.enabled=true label.
 func (r *Reconciler) Reconcile(container ContainerInfo) error {
-	if container.Labels[labelPrefix+"enable"] != "true" {
+	if container.Labels[labelPrefix+"enabled"] != "true" {
 		return nil
 	}
 

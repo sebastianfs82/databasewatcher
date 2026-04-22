@@ -177,7 +177,7 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 		}
 		// Track the server name so orphan cleanup knows which servers are active.
 		// Only containers with the enable label manage a server.
-		if info.Labels["databasement.enable"] == "true" {
+		if info.Labels["databasement.enabled"] == "true" {
 			runningServerNames = append(runningServerNames, reconciler.ServerName(*info))
 		}
 	}

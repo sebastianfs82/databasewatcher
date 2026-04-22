@@ -9,7 +9,7 @@ including optional backup schedule configuration — all driven by Docker labels
 ## How it works
 
 1. On startup, databasewatcher reconciles all currently running containers that
-   carry the `databasement.enable=true` label, then disables any managed
+   carry the `databasement.enabled=true` label, then disables any managed
    Databasement servers whose container is no longer running (or deletes them
    when `DELETE_ON_STOP=true`).
 2. When a container **starts**, its labels are read and the corresponding
@@ -43,7 +43,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: secret
     labels:
-      databasement.enable: "true"
+      databasement.enabled: "true"
       databasement.type: mysql
       databasement.username: root
       databasement.password: secret
@@ -60,13 +60,13 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 
 | Label | Required | Default | Description |
 |---|---|---|---|
-| `databasement.enable` | ✓ | — | Must be `"true"` to activate |
+| `databasement.enabled` | ✓ | — | Must be `"true"` to activate |
 | `databasement.type` | ✓ | — | `mysql` · `postgres` · `mongodb` · `redis` · `sqlite` |
 | `databasement.name` | | container name | Name shown in Databasement |
-| `databasement.host` | | container name | Hostname / IP of the database |
-| `databasement.port` | | type default | Port number |
-| `databasement.username` | | — | Database username |
-| `databasement.password` | | — | Database password |
+| `databasement.host` | | container name | Hostname / IP Databasement uses to reach the database. Defaults to the container name, which resolves automatically when Databasement and the database share a Docker network |
+| `databasement.port` | | type default | Port number. Defaults to the standard port for the database type: `mysql` → 3306, `postgres` → 5432, `mongodb` → 27017, `redis` → 6379, `sqlite` → 0 |
+| `databasement.username` | | — | Database username. Required for `mysql` and `postgres`; optional for `mongodb`; not used by `redis` or `sqlite` |
+| `databasement.password` | | — | Database password. Optional — omit for unauthenticated setups |
 | `databasement.description` | | `"Managed by databasewatcher. Do not touch, changes will be overwritten!"` | Free-text description shown in Databasement |
 | `databasement.dump-flags` | | — | Extra flags passed to the dump command |
 | `databasement.schedule` | ✓ | — | Name of an existing Databasement backup schedule |
@@ -79,10 +79,8 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | `databasement.retention-gfs-keep-weekly` | | — | Weekly snapshots to keep (requires `retention-policy: gfs`) |
 | `databasement.retention-gfs-keep-monthly` | | — | Monthly snapshots to keep (requires `retention-policy: gfs`) |
 
-A backup configuration is created for every registered server — **`databasement.schedule`
+A backup configuration is created for every registered server — **`databasement.enabled`, `databasement.type`, `databasement.schedule`,
 and `databasement.volume` are required**.
-
-Default ports: `mysql` → 3306 · `postgres` → 5432 · `mongodb` → 27017 · `redis` → 6379
 
 ---
 

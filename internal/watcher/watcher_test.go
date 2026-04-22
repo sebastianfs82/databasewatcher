@@ -119,7 +119,7 @@ func TestHandleEvent_StartReconciles(t *testing.T) {
 			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
 			Config: &container.Config{
 				Labels: map[string]string{
-					"databasement.enable": "true",
+					"databasement.enabled": "true",
 					"databasement.type":   "mysql",
 				},
 			},
@@ -200,7 +200,7 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 		return dockertypes.ContainerJSON{
 			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
 			Config: &container.Config{
-				Labels: map[string]string{"databasement.enable": "true"},
+				Labels: map[string]string{"databasement.enabled": "true"},
 			},
 		}, nil
 	}
@@ -226,7 +226,7 @@ func TestReconcileRunning_DisablesOrphansWhenDeleteOnStopFalse(t *testing.T) {
 		return dockertypes.ContainerJSON{
 			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
 			Config: &container.Config{
-				Labels: map[string]string{"databasement.enable": "true"},
+				Labels: map[string]string{"databasement.enabled": "true"},
 			},
 		}, nil
 	}

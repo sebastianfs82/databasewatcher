@@ -89,7 +89,7 @@ func TestBuildRequest_MissingTypeLabel(t *testing.T) {
 	_, err := r.buildRequest(ContainerInfo{
 		ID:     "abc",
 		Name:   "mydb",
-		Labels: map[string]string{"databasement.enable": "true"},
+		Labels: map[string]string{"databasement.enabled": "true"},
 	})
 	if err == nil {
 		t.Fatal("expected error for missing type label")
@@ -106,7 +106,7 @@ func TestBuildRequest_DefaultsFromContainerName(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "Daily",
 			"databasement.volume":   "s3",
@@ -139,7 +139,7 @@ func TestBuildRequest_ExplicitNameHostPort(t *testing.T) {
 		ID:   "abc",
 		Name: "container-name",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "postgres",
 			"databasement.name":     "My PG",
 			"databasement.host":     "10.0.0.5",
@@ -168,7 +168,7 @@ func TestBuildRequest_InvalidPort(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable": "true",
+			"databasement.enabled": "true",
 			"databasement.type":   "mysql",
 			"databasement.port":   "not-a-number",
 		},
@@ -184,7 +184,7 @@ func TestBuildRequest_MissingScheduleLabel(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable": "true",
+			"databasement.enabled": "true",
 			"databasement.type":   "mysql",
 			// no databasement.schedule
 			"databasement.volume": "s3",
@@ -201,7 +201,7 @@ func TestBuildRequest_MissingVolumeLabel(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "Daily",
 			// no databasement.volume
@@ -222,7 +222,7 @@ func TestBuildRequest_PasswordFromLabel(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.password": "s3cr3t",
 			"databasement.schedule": "Daily",
@@ -247,7 +247,7 @@ func TestBuildRequest_BackupConfig_AllDatabases(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":    "true",
+			"databasement.enabled":    "true",
 			"databasement.type":      "mysql",
 			"databasement.schedule":  "Daily",
 			"databasement.volume":    "s3-backups",
@@ -288,7 +288,7 @@ func TestBuildRequest_BackupConfig_SelectedDatabases(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":           "true",
+			"databasement.enabled":           "true",
 			"databasement.type":             "postgres",
 			"databasement.schedule":         "Weekly",
 			"databasement.volume":           "local",
@@ -325,7 +325,7 @@ func TestBuildRequest_BackupConfig_PatternDatabases(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":    "true",
+			"databasement.enabled":    "true",
 			"databasement.type":      "mysql",
 			"databasement.schedule":  "Daily",
 			"databasement.volume":    "s3",
@@ -350,7 +350,7 @@ func TestBuildRequest_ScheduleNotFound(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "NonExistent",
 			"databasement.volume":   "s3",
@@ -370,7 +370,7 @@ func TestBuildRequest_VolumeNotFound(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "Daily",
 			"databasement.volume":   "NonExistent",
@@ -388,7 +388,7 @@ func TestBuildRequest_ScheduleLookupError(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "Daily",
 			"databasement.volume":   "s3",
@@ -427,7 +427,7 @@ func TestReconcile_CreatesServerForNewContainer(t *testing.T) {
 		ID:   "abc123",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "Daily",
 			"databasement.volume":   "s3",
@@ -454,7 +454,7 @@ func TestReconcile_UpdatesExistingServer(t *testing.T) {
 		ID:   "abc123",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":   "true",
+			"databasement.enabled":   "true",
 			"databasement.type":     "mysql",
 			"databasement.schedule": "Daily",
 			"databasement.volume":   "s3",
