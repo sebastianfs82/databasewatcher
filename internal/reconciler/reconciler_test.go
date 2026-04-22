@@ -506,7 +506,7 @@ func TestCleanupOrphans_RemovesStaleServers(t *testing.T) {
 		servers: []client.DatabaseServer{
 			{ID: "srv-1", Name: "running-server", ManagedBy: "databasewatcher"},
 			{ID: "srv-2", Name: "stopped-server", ManagedBy: "databasewatcher"},
-			{ID: "srv-3", Name: "unmanaged", ManagedBy: ""},            // not managed — must not be deleted
+			{ID: "srv-3", Name: "unmanaged", ManagedBy: ""},         // not managed — must not be deleted
 			{ID: "srv-4", Name: "other", ManagedBy: "k8s:pod/name"}, // different manager — must not be deleted
 		},
 	}
@@ -574,7 +574,7 @@ func TestDisableOrphans_DisablesStaleServers(t *testing.T) {
 		servers: []client.DatabaseServer{
 			{ID: "srv-1", Name: "running-server", ManagedBy: "databasewatcher", BackupsEnabled: true},
 			{ID: "srv-2", Name: "stopped-server", ManagedBy: "databasewatcher", BackupsEnabled: true},
-			{ID: "srv-3", Name: "unmanaged", ManagedBy: "", BackupsEnabled: true},            // not managed
+			{ID: "srv-3", Name: "unmanaged", ManagedBy: "", BackupsEnabled: true},         // not managed
 			{ID: "srv-4", Name: "other", ManagedBy: "k8s:pod/name", BackupsEnabled: true}, // different manager
 		},
 	}

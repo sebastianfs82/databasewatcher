@@ -67,7 +67,7 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | `databasement.port` | | type default | Port number |
 | `databasement.username` | | — | Database username |
 | `databasement.password` | | — | Database password |
-| `databasement.description` | | — | Free-text description |
+| `databasement.description` | | `"Managed by databasewatcher. Do not touch, changes will be overwritten!"` | Free-text description shown in Databasement |
 | `databasement.dump-flags` | | — | Extra flags passed to the dump command |
 | `databasement.schedule` | ✓ | — | Name of an existing Databasement backup schedule |
 | `databasement.volume` | ✓ | — | Name of an existing Databasement storage volume |

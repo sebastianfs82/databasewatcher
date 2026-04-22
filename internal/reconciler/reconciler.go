@@ -271,7 +271,11 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 
 	password := labels[labelPrefix+"password"]
 
+	const defaultDescription = "Managed by databasewatcher. Do not touch, changes will be overwritten!"
 	description := labels[labelPrefix+"description"]
+	if description == "" {
+		description = defaultDescription
+	}
 	dumpFlags := labels[labelPrefix+"dump-flags"]
 
 	req := &client.SaveDatabaseServerRequest{
