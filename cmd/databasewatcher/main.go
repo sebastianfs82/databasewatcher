@@ -48,7 +48,7 @@ func main() {
 	defer func() { _ = docker.Close() }()
 
 	databasementClient := client.New(cfg.DatabasementURL, cfg.DatabasementAPIKey)
-	rec := reconciler.New(databasementClient, logger)
+	rec := reconciler.New(databasementClient, logger, cfg.CredentialsFile)
 	w := watcher.New(docker, rec, logger, cfg.DeleteOnStop, cfg.ReconcileInterval)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

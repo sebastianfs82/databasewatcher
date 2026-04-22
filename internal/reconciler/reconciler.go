@@ -1,8 +1,11 @@
 package reconciler
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -50,7 +53,8 @@ type Reconciler struct {
 	// usernames caches the username label per server name so that Disable and
 	// DisableOrphans can include it in the update request without needing the
 	// API to return it (the API response omits the credential fields).
-	usernames map[string]string
+	usernames       map[string]string
+	credentialsFile string
 }
 
 // ServerName returns the Databasement server name for a container: the value of
@@ -63,8 +67,60 @@ func ServerName(c ContainerInfo) string {
 }
 
 // New creates a Reconciler using the provided Databasement client.
-func New(c ClientAPI, logger *slog.Logger) *Reconciler {
-	return &Reconciler{client: c, logger: logger, usernames: make(map[string]string)}
+// credentialsFile is the path to a JSON file used to persist the username cache
+// across restarts; pass an empty string to disable persistence.
+func New(c ClientAPI, logger *slog.Logger, credentialsFile string) *Reconciler {
+	r := &Reconciler{
+		client:          c,
+		logger:          logger,
+		usernames:       make(map[string]string),
+		credentialsFile: credentialsFile,
+	}
+	r.loadCredentials()
+	return r
+}
+
+// loadCredentials reads the persisted username cache from disk.
+func (r *Reconciler) loadCredentials() {
+	if r.credentialsFile == "" {
+		return
+	}
+	data, err := os.ReadFile(r.credentialsFile)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			r.logger.Warn("could not read credentials file", "path", r.credentialsFile, "error", err)
+		}
+		return
+	}
+	if err := json.Unmarshal(data, &r.usernames); err != nil {
+		r.logger.Warn("could not parse credentials file", "path", r.credentialsFile, "error", err)
+	}
+}
+
+// saveCredentials writes the username cache to disk atomically.
+func (r *Reconciler) saveCredentials() {
+	if r.credentialsFile == "" {
+		return
+	}
+	data, err := json.Marshal(r.usernames)
+	if err != nil {
+		r.logger.Warn("could not marshal credentials", "error", err)
+		return
+	}
+	// Write to a temp file then rename for atomic replacement.
+	dir := filepath.Dir(r.credentialsFile)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		r.logger.Warn("could not create credentials directory", "path", dir, "error", err)
+		return
+	}
+	tmp := r.credentialsFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		r.logger.Warn("could not write credentials file", "path", tmp, "error", err)
+		return
+	}
+	if err := os.Rename(tmp, r.credentialsFile); err != nil {
+		r.logger.Warn("could not rename credentials file", "error", err)
+	}
 }
 
 // CacheCredentials stores the username from the container's labels so that
@@ -77,7 +133,10 @@ func (r *Reconciler) CacheCredentials(c ContainerInfo) {
 		name = c.Name
 	}
 	if username := c.Labels[labelPrefix+"username"]; username != "" {
-		r.usernames[name] = username
+		if r.usernames[name] != username {
+			r.usernames[name] = username
+			r.saveCredentials()
+		}
 	}
 }
 
@@ -96,7 +155,10 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 
 	// Cache the username so Disable/DisableOrphans can include it in update
 	// requests (the API response does not return credential fields).
-	r.usernames[req.Name] = req.Username
+	if r.usernames[req.Name] != req.Username {
+		r.usernames[req.Name] = req.Username
+		r.saveCredentials()
+	}
 
 	existing, err := r.client.FindDatabaseServerByManagedByAndName(managedByValue, req.Name)
 	if err != nil {
