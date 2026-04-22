@@ -432,7 +432,7 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		backup.Path = p
 	}
 
-	if rp := labels[labelPrefix+"retention"]; rp != "" {
+	if rp := labels[labelPrefix+"retention-policy"]; rp != "" {
 		backup.RetentionPolicy = rp
 	}
 
@@ -444,26 +444,26 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		backup.RetentionDays = &days
 	}
 
-	if gd := labels[labelPrefix+"gfs-keep-daily"]; gd != "" {
+	if gd := labels[labelPrefix+"retention-gfs-keep-daily"]; gd != "" {
 		v, err := strconv.Atoi(gd)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %sgfs-keep-daily value %q: %w", labelPrefix, gd, err)
+			return nil, fmt.Errorf("invalid %sretention-gfs-keep-daily value %q: %w", labelPrefix, gd, err)
 		}
 		backup.GFSKeepDaily = &v
 	}
 
-	if gw := labels[labelPrefix+"gfs-keep-weekly"]; gw != "" {
+	if gw := labels[labelPrefix+"retention-gfs-keep-weekly"]; gw != "" {
 		v, err := strconv.Atoi(gw)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %sgfs-keep-weekly value %q: %w", labelPrefix, gw, err)
+			return nil, fmt.Errorf("invalid %sretention-gfs-keep-weekly value %q: %w", labelPrefix, gw, err)
 		}
 		backup.GFSKeepWeekly = &v
 	}
 
-	if gm := labels[labelPrefix+"gfs-keep-monthly"]; gm != "" {
+	if gm := labels[labelPrefix+"retention-gfs-keep-monthly"]; gm != "" {
 		v, err := strconv.Atoi(gm)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %sgfs-keep-monthly value %q: %w", labelPrefix, gm, err)
+			return nil, fmt.Errorf("invalid %sretention-gfs-keep-monthly value %q: %w", labelPrefix, gm, err)
 		}
 		backup.GFSKeepMonthly = &v
 	}

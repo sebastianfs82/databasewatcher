@@ -73,11 +73,11 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | `databasement.volume` | ✓ | — | Name of an existing Databasement storage volume |
 | `databasement.path` | | — | Backup storage path within the volume |
 | `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern |
-| `databasement.retention` | | `forever` | `forever` · `days` · `gfs` |
-| `databasement.retention-days` | | — | Number of days (requires `retention: days`) |
-| `databasement.gfs-keep-daily` | | — | Daily snapshots to keep (requires `retention: gfs`) |
-| `databasement.gfs-keep-weekly` | | — | Weekly snapshots to keep (requires `retention: gfs`) |
-| `databasement.gfs-keep-monthly` | | — | Monthly snapshots to keep (requires `retention: gfs`) |
+| `databasement.retention-policy` | | `forever` | `forever` · `days` · `gfs` |
+| `databasement.retention-days` | | — | Number of days (requires `retention-policy: days`) |
+| `databasement.retention-gfs-keep-daily` | | — | Daily snapshots to keep (requires `retention-policy: gfs`) |
+| `databasement.retention-gfs-keep-weekly` | | — | Weekly snapshots to keep (requires `retention-policy: gfs`) |
+| `databasement.retention-gfs-keep-monthly` | | — | Monthly snapshots to keep (requires `retention-policy: gfs`) |
 
 A backup configuration is created for every registered server — **`databasement.schedule`
 and `databasement.volume` are required**.

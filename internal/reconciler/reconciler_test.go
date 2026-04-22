@@ -288,13 +288,13 @@ func TestBuildRequest_BackupConfig_SelectedDatabases(t *testing.T) {
 		ID:   "abc",
 		Name: "mydb",
 		Labels: map[string]string{
-			"databasement.enable":         "true",
-			"databasement.type":           "postgres",
-			"databasement.schedule":       "Weekly",
-			"databasement.volume":         "local",
-			"databasement.databases":      "app, analytics",
-			"databasement.retention":      "days",
-			"databasement.retention-days": "30",
+			"databasement.enable":           "true",
+			"databasement.type":             "postgres",
+			"databasement.schedule":         "Weekly",
+			"databasement.volume":           "local",
+			"databasement.databases":        "app, analytics",
+			"databasement.retention-policy": "days",
+			"databasement.retention-days":   "30",
 		},
 	})
 	if err != nil {
