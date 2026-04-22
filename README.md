@@ -72,6 +72,9 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern |
 | `databasement.retention` | | `forever` | `forever` · `days` · `gfs` |
 | `databasement.retention-days` | | — | Number of days (requires `retention: days`) |
+| `databasement.gfs-keep-daily` | | — | Daily snapshots to keep (requires `retention: gfs`) |
+| `databasement.gfs-keep-weekly` | | — | Weekly snapshots to keep (requires `retention: gfs`) |
+| `databasement.gfs-keep-monthly` | | — | Monthly snapshots to keep (requires `retention: gfs`) |
 
 A backup configuration is created for every registered server — **`databasement.schedule`
 and `databasement.volume` are required**.

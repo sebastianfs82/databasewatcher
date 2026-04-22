@@ -252,6 +252,30 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		backup.RetentionDays = &days
 	}
 
+	if gd := labels[labelPrefix+"gfs-keep-daily"]; gd != "" {
+		v, err := strconv.Atoi(gd)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %sgfs-keep-daily value %q: %w", labelPrefix, gd, err)
+		}
+		backup.GFSKeepDaily = &v
+	}
+
+	if gw := labels[labelPrefix+"gfs-keep-weekly"]; gw != "" {
+		v, err := strconv.Atoi(gw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %sgfs-keep-weekly value %q: %w", labelPrefix, gw, err)
+		}
+		backup.GFSKeepWeekly = &v
+	}
+
+	if gm := labels[labelPrefix+"gfs-keep-monthly"]; gm != "" {
+		v, err := strconv.Atoi(gm)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %sgfs-keep-monthly value %q: %w", labelPrefix, gm, err)
+		}
+		backup.GFSKeepMonthly = &v
+	}
+
 	// Database selection — only applicable to mysql/postgres/mongodb
 	dbs := labels[labelPrefix+"databases"]
 	switch {
