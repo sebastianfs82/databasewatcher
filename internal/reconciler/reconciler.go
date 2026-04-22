@@ -236,6 +236,10 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		RetentionPolicy:  "forever", // safe default; can be overridden via label
 	}
 
+	if p := labels[labelPrefix+"path"]; p != "" {
+		backup.Path = p
+	}
+
 	if rp := labels[labelPrefix+"retention"]; rp != "" {
 		backup.RetentionPolicy = rp
 	}

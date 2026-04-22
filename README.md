@@ -68,6 +68,7 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | `databasement.dump-flags` | | — | Extra flags passed to the dump command |
 | `databasement.schedule` | ✓ | — | Name of an existing Databasement backup schedule |
 | `databasement.volume` | ✓ | — | Name of an existing Databasement storage volume |
+| `databasement.path` | | — | Backup storage path within the volume |
 | `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern |
 | `databasement.retention` | | `forever` | `forever` · `days` · `gfs` |
 | `databasement.retention-days` | | — | Number of days (requires `retention: days`) |
