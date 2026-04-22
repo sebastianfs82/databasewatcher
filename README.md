@@ -59,10 +59,10 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 ## Label reference
 
 | Label | Required | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `databasement.enabled` | ✓ | — | Must be `"true"` to activate |
 | `databasement.type` | ✓ | — | `mysql` · `postgres` · `mongodb` · `redis` · `sqlite` |
-| `databasement.name` | | container name | Name shown in Databasement |
+| `databasement.name` | | container name | Name shown in Databasement. Defaults to the container name if not set |
 | `databasement.host` | | container name | Hostname / IP Databasement uses to reach the database. Defaults to the container name, which resolves automatically when Databasement and the database share a Docker network |
 | `databasement.port` | | type default | Port number. Defaults to the standard port for the database type: `mysql` → 3306, `postgres` → 5432, `mongodb` → 27017, `redis` → 6379, `sqlite` → 0 |
 | `databasement.username` | | — | Database username. Required for `mysql` and `postgres`; optional for `mongodb`; not used by `redis` or `sqlite` |
@@ -75,9 +75,9 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern |
 | `databasement.retention-policy` | | `forever` | `forever` · `days` · `gfs` |
 | `databasement.retention-days` | | — | Number of days (requires `retention-policy: days`) |
-| `databasement.retention-gfs-keep-daily` | | — | Daily snapshots to keep (requires `retention-policy: gfs`) |
-| `databasement.retention-gfs-keep-weekly` | | — | Weekly snapshots to keep (requires `retention-policy: gfs`) |
-| `databasement.retention-gfs-keep-monthly` | | — | Monthly snapshots to keep (requires `retention-policy: gfs`) |
+| `databasement.retention-gfs-daily` | | — | Daily snapshots to keep (requires `retention-policy: gfs`) |
+| `databasement.retention-gfs-weekly` | | — | Weekly snapshots to keep (requires `retention-policy: gfs`) |
+| `databasement.retention-gfs-monthly` | | — | Monthly snapshots to keep (requires `retention-policy: gfs`) |
 
 A backup configuration is created for every registered server — **`databasement.enabled`, `databasement.type`, `databasement.schedule`,
 and `databasement.volume` are required**.
@@ -87,7 +87,7 @@ and `databasement.volume` are required**.
 ## Environment variables
 
 | Variable | Required | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `DATABASEMENT_URL` | ✓ | — | Base URL of your Databasement instance (no trailing slash) |
 | `DATABASEMENT_API_KEY` | ✓ | — | Sanctum API token |
 | `DELETE_ON_STOP` | | `false` | Delete the server when its container stops (default: disable it instead) |

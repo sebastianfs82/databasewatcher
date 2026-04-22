@@ -16,10 +16,4 @@ services:
     volumes:
       # Read-only access to the Docker socket is sufficient.
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      # Persistent volume so the credential cache survives restarts.
-      # Required for disable-on-stop to work when containers are removed.
-      - databasewatcher-data:/data
     restart: unless-stopped
-
-volumes:
-  databasewatcher-data:

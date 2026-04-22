@@ -85,7 +85,7 @@ func (noopWriter) Write(p []byte) (int, error) { return len(p), nil }
 // --- buildRequest tests ---
 
 func TestBuildRequest_MissingTypeLabel(t *testing.T) {
-	r := New(&fakeClient{}, discardLogger, "")
+	r := New(&fakeClient{}, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:     "abc",
 		Name:   "mydb",
@@ -101,7 +101,7 @@ func TestBuildRequest_DefaultsFromContainerName(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	req, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -134,7 +134,7 @@ func TestBuildRequest_ExplicitNameHostPort(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	req, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "container-name",
@@ -163,7 +163,7 @@ func TestBuildRequest_ExplicitNameHostPort(t *testing.T) {
 }
 
 func TestBuildRequest_InvalidPort(t *testing.T) {
-	r := New(&fakeClient{}, discardLogger, "")
+	r := New(&fakeClient{}, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -179,7 +179,7 @@ func TestBuildRequest_InvalidPort(t *testing.T) {
 }
 
 func TestBuildRequest_MissingScheduleLabel(t *testing.T) {
-	r := New(&fakeClient{}, discardLogger, "")
+	r := New(&fakeClient{}, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -196,7 +196,7 @@ func TestBuildRequest_MissingScheduleLabel(t *testing.T) {
 }
 
 func TestBuildRequest_MissingVolumeLabel(t *testing.T) {
-	r := New(&fakeClient{}, discardLogger, "")
+	r := New(&fakeClient{}, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -217,7 +217,7 @@ func TestBuildRequest_PasswordFromLabel(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	req, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -242,7 +242,7 @@ func TestBuildRequest_BackupConfig_AllDatabases(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3-backups"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	req, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -283,7 +283,7 @@ func TestBuildRequest_BackupConfig_SelectedDatabases(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Weekly"}},
 		volumes:   []client.Volume{{ID: "vol-2", Name: "local"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	req, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -320,7 +320,7 @@ func TestBuildRequest_BackupConfig_PatternDatabases(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	req, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -344,8 +344,46 @@ func TestBuildRequest_BackupConfig_PatternDatabases(t *testing.T) {
 	}
 }
 
+func TestBuildRequest_BackupConfig_GFSRetention(t *testing.T) {
+	fc := &fakeClient{
+		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
+		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
+	}
+	r := New(fc, discardLogger)
+	req, err := r.buildRequest(ContainerInfo{
+		ID:   "abc",
+		Name: "mydb",
+		Labels: map[string]string{
+			"databasement.enabled":               "true",
+			"databasement.type":                  "mysql",
+			"databasement.schedule":              "Daily",
+			"databasement.volume":                "s3",
+			"databasement.retention-policy":      "gfs",
+			"databasement.retention-gfs-daily":   "7",
+			"databasement.retention-gfs-weekly":  "4",
+			"databasement.retention-gfs-monthly": "12",
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	b := req.Backups[0]
+	if b.RetentionPolicy != "gfs" {
+		t.Errorf("retention policy: got %q, want %q", b.RetentionPolicy, "gfs")
+	}
+	if b.GFSKeepDaily == nil || *b.GFSKeepDaily != 7 {
+		t.Errorf("gfs keep daily: expected 7, got %v", b.GFSKeepDaily)
+	}
+	if b.GFSKeepWeekly == nil || *b.GFSKeepWeekly != 4 {
+		t.Errorf("gfs keep weekly: expected 4, got %v", b.GFSKeepWeekly)
+	}
+	if b.GFSKeepMonthly == nil || *b.GFSKeepMonthly != 12 {
+		t.Errorf("gfs keep monthly: expected 12, got %v", b.GFSKeepMonthly)
+	}
+}
+
 func TestBuildRequest_ScheduleNotFound(t *testing.T) {
-	r := New(&fakeClient{}, discardLogger, "")
+	r := New(&fakeClient{}, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -365,7 +403,7 @@ func TestBuildRequest_VolumeNotFound(t *testing.T) {
 	fc := &fakeClient{
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -383,7 +421,7 @@ func TestBuildRequest_VolumeNotFound(t *testing.T) {
 
 func TestBuildRequest_ScheduleLookupError(t *testing.T) {
 	fc := &fakeClient{scheduleErr: errors.New("connection refused")}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
 		ID:   "abc",
 		Name: "mydb",
@@ -403,7 +441,7 @@ func TestBuildRequest_ScheduleLookupError(t *testing.T) {
 
 func TestReconcile_SkipsContainerWithoutEnableLabel(t *testing.T) {
 	fc := &fakeClient{}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	err := r.Reconcile(ContainerInfo{
 		ID:     "abc",
 		Name:   "mydb",
@@ -422,7 +460,7 @@ func TestReconcile_CreatesServerForNewContainer(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	err := r.Reconcile(ContainerInfo{
 		ID:   "abc123",
 		Name: "mydb",
@@ -449,7 +487,7 @@ func TestReconcile_UpdatesExistingServer(t *testing.T) {
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	err := r.Reconcile(ContainerInfo{
 		ID:   "abc123",
 		Name: "mydb",
@@ -479,7 +517,7 @@ func TestRemove_DeletesManagedServer(t *testing.T) {
 			{ID: "srv-1", Name: "mydb", ManagedBy: "databasewatcher"},
 		},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.Remove("mydb"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -490,7 +528,7 @@ func TestRemove_DeletesManagedServer(t *testing.T) {
 
 func TestRemove_NoopWhenServerNotFound(t *testing.T) {
 	fc := &fakeClient{}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.Remove("doesnotexist"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -510,7 +548,7 @@ func TestCleanupOrphans_RemovesStaleServers(t *testing.T) {
 			{ID: "srv-4", Name: "other", ManagedBy: "k8s:pod/name"}, // different manager — must not be deleted
 		},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.CleanupOrphans([]string{"running-server"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -529,7 +567,7 @@ func TestDisable_SetsBackupsEnabledFalse(t *testing.T) {
 				ManagedBy: "databasewatcher", BackupsEnabled: true},
 		},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.Disable("mydb"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -541,13 +579,45 @@ func TestDisable_SetsBackupsEnabledFalse(t *testing.T) {
 	}
 }
 
+func TestDisable_SendsStaticUsernameForMysql(t *testing.T) {
+	fc := &fakeClient{
+		servers: []client.DatabaseServer{
+			{ID: "srv-1", Name: "mydb", DatabaseType: "mysql", Host: "db", Port: 3306,
+				ManagedBy: "databasewatcher", BackupsEnabled: true},
+		},
+	}
+	r := New(fc, discardLogger)
+	if err := r.Disable("mydb"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fc.lastUpdateReq.Username != "disabled" {
+		t.Errorf("expected username %q, got %q", "disabled", fc.lastUpdateReq.Username)
+	}
+}
+
+func TestDisable_SendsStaticUsernameForPostgres(t *testing.T) {
+	fc := &fakeClient{
+		servers: []client.DatabaseServer{
+			{ID: "srv-1", Name: "mydb", DatabaseType: "postgres", Host: "db", Port: 5432,
+				ManagedBy: "databasewatcher", BackupsEnabled: true},
+		},
+	}
+	r := New(fc, discardLogger)
+	if err := r.Disable("mydb"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fc.lastUpdateReq.Username != "disabled" {
+		t.Errorf("expected username %q, got %q", "disabled", fc.lastUpdateReq.Username)
+	}
+}
+
 func TestDisable_NoopWhenAlreadyDisabled(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
 			{ID: "srv-1", Name: "mydb", ManagedBy: "databasewatcher", BackupsEnabled: false},
 		},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.Disable("mydb"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -558,7 +628,7 @@ func TestDisable_NoopWhenAlreadyDisabled(t *testing.T) {
 
 func TestDisable_NoopWhenServerNotFound(t *testing.T) {
 	fc := &fakeClient{}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.Disable("doesnotexist"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -578,7 +648,7 @@ func TestDisableOrphans_DisablesStaleServers(t *testing.T) {
 			{ID: "srv-4", Name: "other", ManagedBy: "k8s:pod/name", BackupsEnabled: true}, // different manager
 		},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.DisableOrphans([]string{"running-server"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -597,7 +667,7 @@ func TestDisableOrphans_SkipsAlreadyDisabledServers(t *testing.T) {
 			{ID: "srv-1", Name: "stopped-server", ManagedBy: "databasewatcher", BackupsEnabled: false},
 		},
 	}
-	r := New(fc, discardLogger, "")
+	r := New(fc, discardLogger)
 	if err := r.DisableOrphans([]string{}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

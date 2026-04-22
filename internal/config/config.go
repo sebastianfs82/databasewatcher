@@ -23,9 +23,6 @@ type Config struct {
 	// ReconcileInterval is how often a full reconciliation is run in addition to
 	// event-driven reconciliation. 0 disables it. Defaults to 5 minutes.
 	ReconcileInterval time.Duration
-	// CredentialsFile is the path to the JSON file used to persist the username
-	// cache across restarts. Defaults to /data/credentials.json.
-	CredentialsFile string
 }
 
 // Load reads configuration from environment variables and validates required fields.
@@ -36,7 +33,6 @@ func Load() (*Config, error) {
 		DeleteOnStop:       getEnvBool("DELETE_ON_STOP", false),
 		LogLevel:           getEnv("LOG_LEVEL", "info"),
 		ReconcileInterval:  getEnvDuration("RECONCILE_INTERVAL", 5*time.Minute),
-		CredentialsFile:    getEnv("CREDENTIALS_FILE", "/data/credentials.json"),
 	}
 
 	if cfg.DatabasementURL == "" {

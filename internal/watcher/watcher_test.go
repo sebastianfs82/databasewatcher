@@ -56,7 +56,6 @@ type fakeReconciler struct {
 	disabled        []string
 	orphaned        [][]string
 	disabledOrphans [][]string
-	cached          []reconciler.ContainerInfo
 	reconcileErr    error
 	removeErr       error
 }
@@ -84,10 +83,6 @@ func (f *fakeReconciler) CleanupOrphans(ids []string) error {
 func (f *fakeReconciler) DisableOrphans(ids []string) error {
 	f.disabledOrphans = append(f.disabledOrphans, ids)
 	return nil
-}
-
-func (f *fakeReconciler) CacheCredentials(c reconciler.ContainerInfo) {
-	f.cached = append(f.cached, c)
 }
 
 var discardLogger = slog.New(slog.NewTextHandler(noopWriter{}, nil))

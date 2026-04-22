@@ -1,11 +1,8 @@
 package reconciler
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -50,11 +47,6 @@ type ClientAPI interface {
 type Reconciler struct {
 	client ClientAPI
 	logger *slog.Logger
-	// usernames caches the username label per server name so that Disable and
-	// DisableOrphans can include it in the update request without needing the
-	// API to return it (the API response omits the credential fields).
-	usernames       map[string]string
-	credentialsFile string
 }
 
 // ServerName returns the Databasement server name for a container: the value of
@@ -67,76 +59,10 @@ func ServerName(c ContainerInfo) string {
 }
 
 // New creates a Reconciler using the provided Databasement client.
-// credentialsFile is the path to a JSON file used to persist the username cache
-// across restarts; pass an empty string to disable persistence.
-func New(c ClientAPI, logger *slog.Logger, credentialsFile string) *Reconciler {
-	r := &Reconciler{
-		client:          c,
-		logger:          logger,
-		usernames:       make(map[string]string),
-		credentialsFile: credentialsFile,
-	}
-	r.loadCredentials()
-	return r
-}
-
-// loadCredentials reads the persisted username cache from disk.
-func (r *Reconciler) loadCredentials() {
-	if r.credentialsFile == "" {
-		return
-	}
-	data, err := os.ReadFile(r.credentialsFile)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			r.logger.Warn("could not read credentials file", "path", r.credentialsFile, "error", err)
-		}
-		return
-	}
-	if err := json.Unmarshal(data, &r.usernames); err != nil {
-		r.logger.Warn("could not parse credentials file", "path", r.credentialsFile, "error", err)
-	}
-}
-
-// saveCredentials writes the username cache to disk atomically.
-func (r *Reconciler) saveCredentials() {
-	if r.credentialsFile == "" {
-		return
-	}
-	data, err := json.Marshal(r.usernames)
-	if err != nil {
-		r.logger.Warn("could not marshal credentials", "error", err)
-		return
-	}
-	// Write to a temp file then rename for atomic replacement.
-	dir := filepath.Dir(r.credentialsFile)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		r.logger.Warn("could not create credentials directory", "path", dir, "error", err)
-		return
-	}
-	tmp := r.credentialsFile + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		r.logger.Warn("could not write credentials file", "path", tmp, "error", err)
-		return
-	}
-	if err := os.Rename(tmp, r.credentialsFile); err != nil {
-		r.logger.Warn("could not rename credentials file", "error", err)
-	}
-}
-
-// CacheCredentials stores the username from the container's labels so that
-// Disable and DisableOrphans can include it in update requests even after a
-// watcher restart or when the container is no longer running. It is safe to
-// call for any container regardless of whether databasement.enabled is set.
-func (r *Reconciler) CacheCredentials(c ContainerInfo) {
-	name := c.Labels[labelPrefix+"name"]
-	if name == "" {
-		name = c.Name
-	}
-	if username := c.Labels[labelPrefix+"username"]; username != "" {
-		if r.usernames[name] != username {
-			r.usernames[name] = username
-			r.saveCredentials()
-		}
+func New(c ClientAPI, logger *slog.Logger) *Reconciler {
+	return &Reconciler{
+		client: c,
+		logger: logger,
 	}
 }
 
@@ -152,13 +78,6 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 		return fmt.Errorf("build request for container %q: %w", container.Name, err)
 	}
 	req.ManagedBy = managedByValue
-
-	// Cache the username so Disable/DisableOrphans can include it in update
-	// requests (the API response does not return credential fields).
-	if r.usernames[req.Name] != req.Username {
-		r.usernames[req.Name] = req.Username
-		r.saveCredentials()
-	}
 
 	existing, err := r.client.FindDatabaseServerByManagedByAndName(managedByValue, req.Name)
 	if err != nil {
@@ -201,15 +120,9 @@ func (r *Reconciler) Disable(serverName string) error {
 		return nil
 	}
 
-	// The API response does not include credentials; look them up in the cache
-	// populated the last time this server was reconciled from container labels.
-	username := r.usernames[serverName]
-	if username == "" && needsUsername(existing.DatabaseType) {
-		r.logger.Warn("cannot disable server: username not in cache (watcher restarted while container was stopped)",
-			"server_name", serverName,
-			"database_type", existing.DatabaseType,
-		)
-		return nil
+	username := ""
+	if needsUsername(existing.DatabaseType) {
+		username = "disabled"
 	}
 
 	r.logger.Info("disabling database server",
@@ -310,13 +223,9 @@ func (r *Reconciler) DisableOrphans(runningServerNames []string) error {
 			continue // already disabled
 		}
 
-		username := r.usernames[srv.Name]
-		if username == "" && needsUsername(srv.DatabaseType) {
-			r.logger.Warn("cannot disable orphaned server: username not in cache (watcher restarted while container was stopped)",
-				"server_name", srv.Name,
-				"database_type", srv.DatabaseType,
-			)
-			continue
+		username := ""
+		if needsUsername(srv.DatabaseType) {
+			username = "disabled"
 		}
 
 		r.logger.Info("disabling orphaned database server",
@@ -444,26 +353,26 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		backup.RetentionDays = &days
 	}
 
-	if gd := labels[labelPrefix+"retention-gfs-keep-daily"]; gd != "" {
+	if gd := labels[labelPrefix+"retention-gfs-daily"]; gd != "" {
 		v, err := strconv.Atoi(gd)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %sretention-gfs-keep-daily value %q: %w", labelPrefix, gd, err)
+			return nil, fmt.Errorf("invalid %sretention-gfs-daily value %q: %w", labelPrefix, gd, err)
 		}
 		backup.GFSKeepDaily = &v
 	}
 
-	if gw := labels[labelPrefix+"retention-gfs-keep-weekly"]; gw != "" {
+	if gw := labels[labelPrefix+"retention-gfs-weekly"]; gw != "" {
 		v, err := strconv.Atoi(gw)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %sretention-gfs-keep-weekly value %q: %w", labelPrefix, gw, err)
+			return nil, fmt.Errorf("invalid %sretention-gfs-weekly value %q: %w", labelPrefix, gw, err)
 		}
 		backup.GFSKeepWeekly = &v
 	}
 
-	if gm := labels[labelPrefix+"retention-gfs-keep-monthly"]; gm != "" {
+	if gm := labels[labelPrefix+"retention-gfs-monthly"]; gm != "" {
 		v, err := strconv.Atoi(gm)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %sretention-gfs-keep-monthly value %q: %w", labelPrefix, gm, err)
+			return nil, fmt.Errorf("invalid %sretention-gfs-monthly value %q: %w", labelPrefix, gm, err)
 		}
 		backup.GFSKeepMonthly = &v
 	}
