@@ -157,6 +157,21 @@ func (c *Client) FindDatabaseServerByManagedBy(managedBy string) (*DatabaseServe
 	return nil, nil
 }
 
+// FindDatabaseServerByManagedByAndName returns the first server whose managed_by
+// equals managedBy and whose name equals name, or nil if none exists.
+func (c *Client) FindDatabaseServerByManagedByAndName(managedBy, name string) (*DatabaseServer, error) {
+	servers, err := c.ListDatabaseServers()
+	if err != nil {
+		return nil, err
+	}
+	for i := range servers {
+		if servers[i].ManagedBy == managedBy && servers[i].Name == name {
+			return &servers[i], nil
+		}
+	}
+	return nil, nil
+}
+
 // CreateDatabaseServer creates a new database server and returns it.
 func (c *Client) CreateDatabaseServer(req SaveDatabaseServerRequest) (*DatabaseServer, error) {
 	resp, err := c.do(http.MethodPost, "/database-servers", req)

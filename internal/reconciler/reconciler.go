@@ -10,7 +10,7 @@ import (
 )
 
 const labelPrefix = "databasement."
-const managedByPrefix = "docker:"
+const managedByValue = "databasewatcher"
 
 // defaultPorts maps database type strings to their conventional ports.
 var defaultPorts = map[string]int{
@@ -34,7 +34,7 @@ type ContainerInfo struct {
 // ClientAPI is the subset of the Databasement API used by the Reconciler.
 // *client.Client satisfies this interface.
 type ClientAPI interface {
-	FindDatabaseServerByManagedBy(managedBy string) (*client.DatabaseServer, error)
+	FindDatabaseServerByManagedByAndName(managedBy, name string) (*client.DatabaseServer, error)
 	CreateDatabaseServer(req client.SaveDatabaseServerRequest) (*client.DatabaseServer, error)
 	UpdateDatabaseServer(id string, req client.SaveDatabaseServerRequest) (*client.DatabaseServer, error)
 	DeleteDatabaseServer(id string) error
@@ -49,6 +49,15 @@ type Reconciler struct {
 	logger *slog.Logger
 }
 
+// ServerName returns the Databasement server name for a container: the value of
+// the databasement.name label if set, otherwise the container name.
+func ServerName(c ContainerInfo) string {
+	if n := c.Labels[labelPrefix+"name"]; n != "" {
+		return n
+	}
+	return c.Name
+}
+
 // New creates a Reconciler using the provided Databasement client.
 func New(c ClientAPI, logger *slog.Logger) *Reconciler {
 	return &Reconciler{client: c, logger: logger}
@@ -61,15 +70,13 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 		return nil
 	}
 
-	managedBy := managedByPrefix + container.ID
-
 	req, err := r.buildRequest(container)
 	if err != nil {
 		return fmt.Errorf("build request for container %q: %w", container.Name, err)
 	}
-	req.ManagedBy = managedBy
+	req.ManagedBy = managedByValue
 
-	existing, err := r.client.FindDatabaseServerByManagedBy(managedBy)
+	existing, err := r.client.FindDatabaseServerByManagedByAndName(managedByValue, req.Name)
 	if err != nil {
 		return fmt.Errorf("look up existing server for container %q: %w", container.Name, err)
 	}
@@ -98,23 +105,21 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 	return nil
 }
 
-// Disable sets BackupsEnabled to false on the Databasement database server owned
-// by the given container ID. If no such server exists or backups are already
-// disabled, the call is a no-op.
-func (r *Reconciler) Disable(containerID string) error {
-	managedBy := managedByPrefix + containerID
-	existing, err := r.client.FindDatabaseServerByManagedBy(managedBy)
+// Disable sets BackupsEnabled to false on the Databasement database server with
+// the given name. If no such server exists or backups are already disabled, the
+// call is a no-op.
+func (r *Reconciler) Disable(serverName string) error {
+	existing, err := r.client.FindDatabaseServerByManagedByAndName(managedByValue, serverName)
 	if err != nil {
-		return fmt.Errorf("look up server for container %s: %w", shortID(containerID), err)
+		return fmt.Errorf("look up server %q: %w", serverName, err)
 	}
 	if existing == nil || !existing.BackupsEnabled {
 		return nil
 	}
 
 	r.logger.Info("disabling database server",
-		"container_id", shortID(containerID),
+		"server_name", serverName,
 		"server_id", existing.ID,
-		"server_name", existing.Name,
 	)
 	req := client.SaveDatabaseServerRequest{
 		Name:           existing.Name,
@@ -130,33 +135,31 @@ func (r *Reconciler) Disable(containerID string) error {
 	return err
 }
 
-// Remove deletes the Databasement database server owned by the given container ID.
+// Remove deletes the Databasement database server with the given name.
 // If no such server exists the call is a no-op.
-func (r *Reconciler) Remove(containerID string) error {
-	managedBy := managedByPrefix + containerID
-	existing, err := r.client.FindDatabaseServerByManagedBy(managedBy)
+func (r *Reconciler) Remove(serverName string) error {
+	existing, err := r.client.FindDatabaseServerByManagedByAndName(managedByValue, serverName)
 	if err != nil {
-		return fmt.Errorf("look up server for container %s: %w", shortID(containerID), err)
+		return fmt.Errorf("look up server %q: %w", serverName, err)
 	}
 	if existing == nil {
 		return nil
 	}
 
 	r.logger.Info("deleting database server",
-		"container_id", shortID(containerID),
+		"server_name", serverName,
 		"server_id", existing.ID,
-		"server_name", existing.Name,
 	)
 	return r.client.DeleteDatabaseServer(existing.ID)
 }
 
-// CleanupOrphans deletes managed database servers whose container IDs are not
-// present in runningContainerIDs. This is called once on startup to remove
-// servers left over from containers that stopped while the watcher was offline.
-func (r *Reconciler) CleanupOrphans(runningContainerIDs []string) error {
-	running := make(map[string]struct{}, len(runningContainerIDs))
-	for _, id := range runningContainerIDs {
-		running[id] = struct{}{}
+// CleanupOrphans deletes managed database servers whose name is not present in
+// runningServerNames. Called on startup (and periodically) to remove servers
+// left over from containers that stopped while the watcher was offline.
+func (r *Reconciler) CleanupOrphans(runningServerNames []string) error {
+	running := make(map[string]struct{}, len(runningServerNames))
+	for _, name := range runningServerNames {
+		running[name] = struct{}{}
 	}
 
 	servers, err := r.client.ListDatabaseServers()
@@ -165,18 +168,16 @@ func (r *Reconciler) CleanupOrphans(runningContainerIDs []string) error {
 	}
 
 	for _, srv := range servers {
-		if !strings.HasPrefix(srv.ManagedBy, managedByPrefix) {
+		if srv.ManagedBy != managedByValue {
 			continue
 		}
-		containerID := strings.TrimPrefix(srv.ManagedBy, managedByPrefix)
-		if _, ok := running[containerID]; ok {
+		if _, ok := running[srv.Name]; ok {
 			continue
 		}
 
 		r.logger.Info("removing orphaned database server",
 			"server_id", srv.ID,
 			"server_name", srv.Name,
-			"container_id", shortID(containerID),
 		)
 		if err := r.client.DeleteDatabaseServer(srv.ID); err != nil {
 			r.logger.Error("failed to delete orphaned server",
@@ -189,12 +190,12 @@ func (r *Reconciler) CleanupOrphans(runningContainerIDs []string) error {
 }
 
 // DisableOrphans sets BackupsEnabled to false on managed database servers whose
-// container IDs are not present in runningContainerIDs. This is called on startup
-// and during periodic reconciliation when deleteOnStop is false.
-func (r *Reconciler) DisableOrphans(runningContainerIDs []string) error {
-	running := make(map[string]struct{}, len(runningContainerIDs))
-	for _, id := range runningContainerIDs {
-		running[id] = struct{}{}
+// name is not present in runningServerNames. Called on startup and during
+// periodic reconciliation when deleteOnStop is false.
+func (r *Reconciler) DisableOrphans(runningServerNames []string) error {
+	running := make(map[string]struct{}, len(runningServerNames))
+	for _, name := range runningServerNames {
+		running[name] = struct{}{}
 	}
 
 	servers, err := r.client.ListDatabaseServers()
@@ -203,11 +204,10 @@ func (r *Reconciler) DisableOrphans(runningContainerIDs []string) error {
 	}
 
 	for _, srv := range servers {
-		if !strings.HasPrefix(srv.ManagedBy, managedByPrefix) {
+		if srv.ManagedBy != managedByValue {
 			continue
 		}
-		containerID := strings.TrimPrefix(srv.ManagedBy, managedByPrefix)
-		if _, ok := running[containerID]; ok {
+		if _, ok := running[srv.Name]; ok {
 			continue
 		}
 		if !srv.BackupsEnabled {
@@ -217,7 +217,6 @@ func (r *Reconciler) DisableOrphans(runningContainerIDs []string) error {
 		r.logger.Info("disabling orphaned database server",
 			"server_id", srv.ID,
 			"server_name", srv.Name,
-			"container_id", shortID(containerID),
 		)
 		req := client.SaveDatabaseServerRequest{
 			Name:           srv.Name,
@@ -379,12 +378,4 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 	req.Backups = []client.Backup{backup}
 
 	return req, nil
-}
-
-// shortID returns the first 12 characters of a container ID for log output.
-func shortID(id string) string {
-	if len(id) > 12 {
-		return id[:12]
-	}
-	return id
 }

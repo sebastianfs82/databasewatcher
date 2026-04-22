@@ -19,8 +19,8 @@ including optional backup schedule configuration — all driven by Docker labels
    (`backups_enabled=false`) by default. Set `DELETE_ON_STOP=true` to delete
    instead.
 
-The `managed_by` field (`docker:<container-id>`) is written to every server
-databasewatcher creates so it never touches manually managed servers.
+The `managed_by` field is set to `"databasewatcher"` on every server databasewatcher
+creates so it never touches manually managed servers.
 
 ---
 

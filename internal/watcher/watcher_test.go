@@ -191,6 +191,14 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 	d.containers = []dockertypes.Container{
 		{ID: "running-id-12345"},
 	}
+	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
+		return dockertypes.ContainerJSON{
+			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
+			Config: &container.Config{
+				Labels: map[string]string{"databasement.enable": "true"},
+			},
+		}, nil
+	}
 	r := &fakeReconciler{}
 	w := newTestWatcher(d, r, true)
 
@@ -201,7 +209,7 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 	if len(r.reconciled) != 1 {
 		t.Errorf("expected 1 reconcile call, got %d", len(r.reconciled))
 	}
-	if len(r.orphaned) != 1 || len(r.orphaned[0]) != 1 || r.orphaned[0][0] != "running-id-12345" {
+	if len(r.orphaned) != 1 || len(r.orphaned[0]) != 1 || r.orphaned[0][0] != "mydb" {
 		t.Errorf("unexpected orphaned call: %v", r.orphaned)
 	}
 }
@@ -209,6 +217,14 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 func TestReconcileRunning_DisablesOrphansWhenDeleteOnStopFalse(t *testing.T) {
 	d := newFakeDocker()
 	d.containers = []dockertypes.Container{{ID: "abc123"}}
+	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
+		return dockertypes.ContainerJSON{
+			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
+			Config: &container.Config{
+				Labels: map[string]string{"databasement.enable": "true"},
+			},
+		}, nil
+	}
 	r := &fakeReconciler{}
 	w := newTestWatcher(d, r, false)
 
@@ -219,8 +235,8 @@ func TestReconcileRunning_DisablesOrphansWhenDeleteOnStopFalse(t *testing.T) {
 	if len(r.orphaned) != 0 {
 		t.Errorf("expected no CleanupOrphans calls, got %d", len(r.orphaned))
 	}
-	if len(r.disabledOrphans) != 1 {
-		t.Errorf("expected 1 DisableOrphans call, got %d", len(r.disabledOrphans))
+	if len(r.disabledOrphans) != 1 || len(r.disabledOrphans[0]) != 1 || r.disabledOrphans[0][0] != "mydb" {
+		t.Errorf("expected 1 DisableOrphans call with 'mydb', got %v", r.disabledOrphans)
 	}
 }
 

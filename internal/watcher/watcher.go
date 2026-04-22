@@ -118,13 +118,22 @@ func (w *Watcher) handleEvent(ctx context.Context, event events.Message) {
 
 	case events.ActionDie:
 		w.logger.Debug("container died", "id", shortID, "name", name)
+		// Inspect the stopped container to resolve the server name, which may
+		// differ from the container name when databasement.name is set.
+		srvName := name // fallback: container name == server name
+		if info, err := w.inspectContainer(ctx, string(event.Actor.ID)); err != nil {
+			w.logger.Warn("could not inspect container on die, using container name as server name",
+				"id", shortID, "name", name, "error", err)
+		} else {
+			srvName = reconciler.ServerName(*info)
+		}
 		if w.deleteOnStop {
-			if err := w.reconciler.Remove(string(event.Actor.ID)); err != nil {
+			if err := w.reconciler.Remove(srvName); err != nil {
 				w.logger.Error("remove database server on container die",
 					"id", shortID, "name", name, "error", err)
 			}
 		} else {
-			if err := w.reconciler.Disable(string(event.Actor.ID)); err != nil {
+			if err := w.reconciler.Disable(srvName); err != nil {
 				w.logger.Error("disable database server on container die",
 					"id", shortID, "name", name, "error", err)
 			}
@@ -141,9 +150,8 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 		return err
 	}
 
-	var runningIDs []string
+	var runningServerNames []string
 	for _, c := range containers {
-		runningIDs = append(runningIDs, c.ID)
 		info, err := w.inspectContainer(ctx, c.ID)
 		if err != nil {
 			w.logger.Error("inspect container during initial reconcile",
@@ -154,14 +162,19 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 			w.logger.Warn("reconcile existing container",
 				"id", shortID(c.ID), "name", info.Name, "error", err)
 		}
+		// Track the server name so orphan cleanup knows which servers are active.
+		// Only containers with the enable label manage a server.
+		if info.Labels["databasement.enable"] == "true" {
+			runningServerNames = append(runningServerNames, reconciler.ServerName(*info))
+		}
 	}
 
 	if w.deleteOnStop {
-		if err := w.reconciler.CleanupOrphans(runningIDs); err != nil {
+		if err := w.reconciler.CleanupOrphans(runningServerNames); err != nil {
 			w.logger.Error("cleanup orphaned servers", "error", err)
 		}
 	} else {
-		if err := w.reconciler.DisableOrphans(runningIDs); err != nil {
+		if err := w.reconciler.DisableOrphans(runningServerNames); err != nil {
 			w.logger.Error("disable orphaned servers", "error", err)
 		}
 	}

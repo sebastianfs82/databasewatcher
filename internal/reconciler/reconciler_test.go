@@ -25,9 +25,9 @@ type fakeClient struct {
 	volumeErr   error
 }
 
-func (f *fakeClient) FindDatabaseServerByManagedBy(managedBy string) (*client.DatabaseServer, error) {
+func (f *fakeClient) FindDatabaseServerByManagedByAndName(managedBy, name string) (*client.DatabaseServer, error) {
 	for i := range f.servers {
-		if f.servers[i].ManagedBy == managedBy {
+		if f.servers[i].ManagedBy == managedBy && f.servers[i].Name == name {
 			return &f.servers[i], nil
 		}
 	}
@@ -412,7 +412,7 @@ func TestReconcile_SkipsContainerWithoutEnableLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fc.createCalled != 0 {
+	if fc.createCount != 0 {
 		t.Error("CreateDatabaseServer should not be called for unlabelled containers")
 	}
 }
@@ -436,15 +436,15 @@ func TestReconcile_CreatesServerForNewContainer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fc.createCalled != 1 {
-		t.Errorf("expected CreateDatabaseServer to be called once, got %d", fc.createCalled)
+	if fc.createCount != 1 {
+		t.Errorf("expected CreateDatabaseServer to be called once, got %d", fc.createCount)
 	}
 }
 
 func TestReconcile_UpdatesExistingServer(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", Name: "old", ManagedBy: "docker:abc123"},
+			{ID: "srv-1", Name: "mydb", ManagedBy: "databasewatcher"},
 		},
 		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
 		volumes:   []client.Volume{{ID: "vol-1", Name: "s3"}},
@@ -463,11 +463,11 @@ func TestReconcile_UpdatesExistingServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fc.createCalled != 0 {
+	if fc.createCount != 0 {
 		t.Error("CreateDatabaseServer should not be called for existing server")
 	}
-	if fc.updateCalled != 1 {
-		t.Errorf("expected UpdateDatabaseServer to be called once, got %d", fc.updateCalled)
+	if fc.updateCount != 1 {
+		t.Errorf("expected UpdateDatabaseServer to be called once, got %d", fc.updateCount)
 	}
 }
 
@@ -476,11 +476,11 @@ func TestReconcile_UpdatesExistingServer(t *testing.T) {
 func TestRemove_DeletesManagedServer(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", Name: "mydb", ManagedBy: "docker:abc123def456789"},
+			{ID: "srv-1", Name: "mydb", ManagedBy: "databasewatcher"},
 		},
 	}
 	r := New(fc, discardLogger)
-	if err := r.Remove("abc123def456789"); err != nil {
+	if err := r.Remove("mydb"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if fc.deleteCalled != 1 {
@@ -504,17 +504,17 @@ func TestRemove_NoopWhenServerNotFound(t *testing.T) {
 func TestCleanupOrphans_RemovesStaleServers(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", ManagedBy: "docker:running-id"},
-			{ID: "srv-2", ManagedBy: "docker:stopped-id"},
-			{ID: "srv-3", ManagedBy: ""},             // not managed — must not be deleted
-			{ID: "srv-4", ManagedBy: "k8s:pod/name"}, // different manager — must not be deleted
+			{ID: "srv-1", Name: "running-server", ManagedBy: "databasewatcher"},
+			{ID: "srv-2", Name: "stopped-server", ManagedBy: "databasewatcher"},
+			{ID: "srv-3", Name: "unmanaged", ManagedBy: ""},            // not managed — must not be deleted
+			{ID: "srv-4", Name: "other", ManagedBy: "k8s:pod/name"}, // different manager — must not be deleted
 		},
 	}
 	r := New(fc, discardLogger)
-	if err := r.CleanupOrphans([]string{"running-id"}); err != nil {
+	if err := r.CleanupOrphans([]string{"running-server"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Only srv-2 is orphaned: managed by docker but container no longer running.
+	// Only srv-2 is orphaned: managed by databasewatcher but not in running list.
 	if fc.deleteCalled != 1 {
 		t.Errorf("expected 1 deletion, got %d", fc.deleteCalled)
 	}
@@ -526,11 +526,11 @@ func TestDisable_SetsBackupsEnabledFalse(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
 			{ID: "srv-1", Name: "mydb", DatabaseType: "postgres", Host: "db", Port: 5432,
-				ManagedBy: "docker:abc123", BackupsEnabled: true},
+				ManagedBy: "databasewatcher", BackupsEnabled: true},
 		},
 	}
 	r := New(fc, discardLogger)
-	if err := r.Disable("abc123"); err != nil {
+	if err := r.Disable("mydb"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if fc.updateCount != 1 {
@@ -544,11 +544,11 @@ func TestDisable_SetsBackupsEnabledFalse(t *testing.T) {
 func TestDisable_NoopWhenAlreadyDisabled(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", Name: "mydb", ManagedBy: "docker:abc123", BackupsEnabled: false},
+			{ID: "srv-1", Name: "mydb", ManagedBy: "databasewatcher", BackupsEnabled: false},
 		},
 	}
 	r := New(fc, discardLogger)
-	if err := r.Disable("abc123"); err != nil {
+	if err := r.Disable("mydb"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if fc.updateCount != 0 {
@@ -572,14 +572,14 @@ func TestDisable_NoopWhenServerNotFound(t *testing.T) {
 func TestDisableOrphans_DisablesStaleServers(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", ManagedBy: "docker:running-id", BackupsEnabled: true},
-			{ID: "srv-2", ManagedBy: "docker:stopped-id", BackupsEnabled: true},
-			{ID: "srv-3", ManagedBy: "", BackupsEnabled: true},             // not managed
-			{ID: "srv-4", ManagedBy: "k8s:pod/name", BackupsEnabled: true}, // different manager
+			{ID: "srv-1", Name: "running-server", ManagedBy: "databasewatcher", BackupsEnabled: true},
+			{ID: "srv-2", Name: "stopped-server", ManagedBy: "databasewatcher", BackupsEnabled: true},
+			{ID: "srv-3", Name: "unmanaged", ManagedBy: "", BackupsEnabled: true},            // not managed
+			{ID: "srv-4", Name: "other", ManagedBy: "k8s:pod/name", BackupsEnabled: true}, // different manager
 		},
 	}
 	r := New(fc, discardLogger)
-	if err := r.DisableOrphans([]string{"running-id"}); err != nil {
+	if err := r.DisableOrphans([]string{"running-server"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	// Only srv-2 is orphaned and enabled.
@@ -594,7 +594,7 @@ func TestDisableOrphans_DisablesStaleServers(t *testing.T) {
 func TestDisableOrphans_SkipsAlreadyDisabledServers(t *testing.T) {
 	fc := &fakeClient{
 		servers: []client.DatabaseServer{
-			{ID: "srv-1", ManagedBy: "docker:stopped-id", BackupsEnabled: false},
+			{ID: "srv-1", Name: "stopped-server", ManagedBy: "databasewatcher", BackupsEnabled: false},
 		},
 	}
 	r := New(fc, discardLogger)
