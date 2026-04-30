@@ -382,6 +382,88 @@ func TestBuildRequest_BackupConfig_GFSRetention(t *testing.T) {
 	}
 }
 
+func TestBuildRequest_RetentionForever(t *testing.T) {
+	fc := &fakeClient{
+		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
+		volumes:   []client.Volume{{ID: "vol-1", Name: "local"}},
+	}
+	r := New(fc, discardLogger)
+	req, err := r.buildRequest(ContainerInfo{
+		ID:   "abc",
+		Name: "mydb",
+		Labels: map[string]string{
+			"databasement.enabled":          "true",
+			"databasement.type":             "postgres",
+			"databasement.schedule":         "Daily",
+			"databasement.volume":           "local",
+			"databasement.retention-policy": "forever",
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	b := req.Backups[0]
+	if b.RetentionPolicy != "forever" {
+		t.Errorf("retention policy: got %q, want %q", b.RetentionPolicy, "forever")
+	}
+	if b.RetentionDays != nil {
+		t.Errorf("retention days: expected nil, got %v", b.RetentionDays)
+	}
+}
+
+func TestBuildRequest_RetentionDays(t *testing.T) {
+	fc := &fakeClient{
+		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
+		volumes:   []client.Volume{{ID: "vol-1", Name: "local"}},
+	}
+	r := New(fc, discardLogger)
+	req, err := r.buildRequest(ContainerInfo{
+		ID:   "abc",
+		Name: "mydb",
+		Labels: map[string]string{
+			"databasement.enabled":          "true",
+			"databasement.type":             "postgres",
+			"databasement.schedule":         "Daily",
+			"databasement.volume":           "local",
+			"databasement.retention-policy": "days",
+			"databasement.retention-days":   "3",
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	b := req.Backups[0]
+	if b.RetentionPolicy != "days" {
+		t.Errorf("retention policy: got %q, want %q", b.RetentionPolicy, "days")
+	}
+	if b.RetentionDays == nil || *b.RetentionDays != 3 {
+		t.Errorf("retention days: expected 3, got %v", b.RetentionDays)
+	}
+}
+
+func TestBuildRequest_RetentionDays_InvalidValue(t *testing.T) {
+	fc := &fakeClient{
+		schedules: []client.BackupSchedule{{ID: "sched-1", Name: "Daily"}},
+		volumes:   []client.Volume{{ID: "vol-1", Name: "local"}},
+	}
+	r := New(fc, discardLogger)
+	_, err := r.buildRequest(ContainerInfo{
+		ID:   "abc",
+		Name: "mydb",
+		Labels: map[string]string{
+			"databasement.enabled":          "true",
+			"databasement.type":             "postgres",
+			"databasement.schedule":         "Daily",
+			"databasement.volume":           "local",
+			"databasement.retention-policy": "days",
+			"databasement.retention-days":   "notanumber",
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error for invalid retention-days value")
+	}
+}
+
 func TestBuildRequest_ScheduleNotFound(t *testing.T) {
 	r := New(&fakeClient{}, discardLogger)
 	_, err := r.buildRequest(ContainerInfo{
