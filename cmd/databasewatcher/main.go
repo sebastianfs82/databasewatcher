@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -54,6 +56,21 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	// Start a lightweight health-check HTTP server.
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthHandler(docker, databasementClient))
+	healthSrv := &http.Server{
+		Addr:        ":8080",
+		Handler:     mux,
+		ReadTimeout: 5 * time.Second,
+	}
+	go func() {
+		if err := healthSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("health server error", "error", err)
+		}
+	}()
+	defer func() { _ = healthSrv.Shutdown(context.Background()) }()
+
 	logger.Info("databasewatcher started",
 		"url", cfg.DatabasementURL,
 		"delete_on_stop", cfg.DeleteOnStop,
@@ -90,4 +107,43 @@ func reconnectDelay(attempt int) time.Duration {
 		d = 60 * time.Second
 	}
 	return d
+}
+
+// healthHandler returns an http.HandlerFunc that actively checks the two
+// prerequisites the watcher requires:
+//   - Docker daemon is reachable (socket / DOCKER_HOST mount present)
+//   - Databasement API is reachable and not returning 5xx errors
+//
+// It responds with JSON {"docker":"ok","databasement":"ok"} and HTTP 200 when
+// both checks pass, or HTTP 503 with the failing check(s) described.
+func healthHandler(docker *dockerclient.Client, dbClient *client.Client) http.HandlerFunc {
+	type checkResult struct {
+		Docker       string `json:"docker"`
+		Databasement string `json:"databasement"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		defer cancel()
+
+		result := checkResult{Docker: "ok", Databasement: "ok"}
+		healthy := true
+
+		if _, err := docker.Ping(ctx); err != nil {
+			result.Docker = err.Error()
+			healthy = false
+		}
+
+		if err := dbClient.Ping(ctx); err != nil {
+			result.Databasement = err.Error()
+			healthy = false
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if healthy {
+			w.WriteHeader(http.StatusOK)
+		} else {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	}
 }

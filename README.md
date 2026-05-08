@@ -97,6 +97,53 @@ and `databasement.volume` are required**.
 
 ---
 
+## Health check
+
+databasewatcher exposes a health endpoint on port **8080**:
+
+```text
+GET http://localhost:8080/healthz
+```
+
+The endpoint actively verifies both prerequisites the watcher requires:
+
+| Check | What is tested |
+| --- | --- |
+| **docker** | Docker daemon is reachable via the mounted socket / `DOCKER_HOST` |
+| **databasement** | Databasement API responds without a 5xx error |
+
+**200 OK** — both checks pass:
+
+```json
+{"docker":"ok","databasement":"ok"}
+```
+
+**503 Service Unavailable** — one or more checks fail (error message included):
+
+```json
+{"docker":"dial unix /var/run/docker.sock: no such file or directory","databasement":"ok"}
+```
+
+The Docker image has a corresponding `HEALTHCHECK` instruction that polls this endpoint every 30 seconds (5-second timeout, 10-second start period, 3 retries).
+
+To expose the port in your compose file:
+
+```yaml
+services:
+  databasewatcher:
+    image: ghcr.io/sebastianfs82/databasewatcher:latest
+    ports:
+      - "8080:8080"   # optional — only needed if you want to reach /healthz from outside the stack
+    environment:
+      DATABASEMENT_URL: https://databasement.example.com
+      DATABASEMENT_API_KEY: ${DATABASEMENT_API_KEY}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+```
+
+---
+
 ## Building locally
 
 ```sh

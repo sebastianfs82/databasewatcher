@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,6 +76,40 @@ func decodeJSON[T any](resp *http.Response) (T, error) {
 		return result, fmt.Errorf("decode response JSON: %w", err)
 	}
 	return result, nil
+}
+
+// Ping verifies that the Databasement API is reachable and returns a
+// non-server-error response. It issues a minimal request (page 1, 1 item)
+// against the database-servers endpoint and succeeds on any 2xx or 4xx reply
+// (authentication errors still prove the server is up).
+func (c *Client) Ping(ctx context.Context) error {
+	u, err := url.Parse(c.baseURL + "/api/v1/database-servers")
+	if err != nil {
+		return fmt.Errorf("parse URL: %w", err)
+	}
+	q := u.Query()
+	q.Set("per_page", "1")
+	q.Set("page", "1")
+	u.RawQuery = q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return fmt.Errorf("build ping request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("databasement API unreachable: %w", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("databasement API returned %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // fetchAll retrieves all pages of a paginated list endpoint.
