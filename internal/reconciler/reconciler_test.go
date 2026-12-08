@@ -19,6 +19,7 @@ type fakeClient struct {
 	updateCount   int
 	deleteCalled  int
 	lastUpdateReq client.SaveDatabaseServerRequest
+	lastCreateReq client.SaveDatabaseServerRequest
 
 	createErr   error
 	scheduleErr error
@@ -38,6 +39,7 @@ func (f *fakeClient) ListDatabaseServers() ([]client.DatabaseServer, error) {
 }
 func (f *fakeClient) CreateDatabaseServer(req client.SaveDatabaseServerRequest) (*client.DatabaseServer, error) {
 	f.createCount++
+	f.lastCreateReq = req
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
@@ -267,8 +269,11 @@ func TestBuildRequest_BackupConfig_AllDatabases(t *testing.T) {
 	if b.BackupScheduleID != "sched-1" {
 		t.Errorf("schedule id: got %q, want %q", b.BackupScheduleID, "sched-1")
 	}
-	if b.VolumeID != "vol-1" {
-		t.Errorf("volume id: got %q, want %q", b.VolumeID, "vol-1")
+	if len(b.VolumeIDs) != 1 || b.VolumeIDs[0] != "vol-1" {
+		t.Errorf("volume ids: got %v, want [vol-1]", b.VolumeIDs)
+	}
+	if b.VolumeID != "" {
+		t.Errorf("deprecated volume_id should not be sent, got %q", b.VolumeID)
 	}
 	if b.DatabaseSelectionMode != "all" {
 		t.Errorf("selection mode: got %q, want %q", b.DatabaseSelectionMode, "all")

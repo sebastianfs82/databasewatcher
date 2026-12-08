@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -295,5 +296,78 @@ func TestFindVolumeByName_NotFound(t *testing.T) {
 	}
 	if found != nil {
 		t.Errorf("expected nil, got %v", found)
+	}
+}
+
+// --- rate limiting -------------------------------------------------------
+
+func TestClient_RetriesOnRateLimit(t *testing.T) {
+	var calls int
+	var bodies []string
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		if calls == 1 {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		jsonResp(w, http.StatusCreated, dataWrapper[DatabaseServer]{Data: DatabaseServer{ID: "srv-1"}})
+	}))
+	var waited []time.Duration
+	c.sleep = func(d time.Duration) { waited = append(waited, d) }
+
+	srv, err := c.CreateDatabaseServer(SaveDatabaseServerRequest{Name: "db", DatabaseType: "mysql"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if srv.ID != "srv-1" {
+		t.Errorf("id: got %q, want srv-1", srv.ID)
+	}
+	if calls != 2 {
+		t.Errorf("calls: got %d, want 2", calls)
+	}
+	if len(waited) != 1 || waited[0] != 7*time.Second {
+		t.Errorf("waits: got %v, want [7s]", waited)
+	}
+	if len(bodies) != 2 || bodies[0] == "" || bodies[0] != bodies[1] {
+		t.Errorf("retry must resend the same body, got %q", bodies)
+	}
+}
+
+func TestClient_GivesUpAfterRepeatedRateLimits(t *testing.T) {
+	var calls int
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	var waited []time.Duration
+	c.sleep = func(d time.Duration) { waited = append(waited, d) }
+
+	if _, err := c.ListVolumes(); err == nil {
+		t.Fatal("expected error after repeated 429s")
+	}
+	if calls != maxRateLimitRetries+1 {
+		t.Errorf("calls: got %d, want %d", calls, maxRateLimitRetries+1)
+	}
+	for _, d := range waited {
+		if d != defaultRetryAfter {
+			t.Errorf("wait without Retry-After: got %v, want %v", d, defaultRetryAfter)
+		}
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"":      defaultRetryAfter,
+		"abc":   defaultRetryAfter,
+		"0":     defaultRetryAfter,
+		"3":     3 * time.Second,
+		"10000": maxRetryAfter,
+	} {
+		if got := retryAfter(in); got != want {
+			t.Errorf("retryAfter(%q): got %v, want %v", in, got, want)
+		}
 	}
 }

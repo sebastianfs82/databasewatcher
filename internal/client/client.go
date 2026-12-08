@@ -17,40 +17,93 @@ type Client struct {
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
+	// sleep waits between retries; replaced in tests.
+	sleep func(time.Duration)
 }
+
+const (
+	// requestTimeout bounds a single API call so a hung connection cannot
+	// stall reconciliation.
+	requestTimeout = 30 * time.Second
+	// maxRateLimitRetries is how often a request answered with HTTP 429 is
+	// retried before the error is returned.
+	maxRateLimitRetries = 3
+	// defaultRetryAfter is used when a 429 response carries no usable
+	// Retry-After header; maxRetryAfter caps what the server may ask for.
+	defaultRetryAfter = 5 * time.Second
+	maxRetryAfter     = 60 * time.Second
+)
 
 // New creates a Client targeting baseURL, authenticated with apiKey.
 func New(baseURL, apiKey string) *Client {
 	return &Client{
 		baseURL:    baseURL,
 		apiKey:     apiKey,
-		httpClient: &http.Client{},
+		httpClient: &http.Client{Timeout: requestTimeout},
+		sleep:      time.Sleep,
 	}
+}
+
+// send executes the request built by newReq, retrying when Databasement
+// rate-limits the call (HTTP 429). newReq is called once per attempt so the
+// body can be re-read.
+func (c *Client) send(newReq func() (*http.Request, error)) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		req, err := newReq()
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusTooManyRequests || attempt >= maxRateLimitRetries {
+			return resp, nil
+		}
+		wait := retryAfter(resp.Header.Get("Retry-After"))
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		c.sleep(wait)
+	}
+}
+
+// retryAfter parses a Retry-After header given in seconds.
+func retryAfter(v string) time.Duration {
+	secs, err := strconv.Atoi(v)
+	if err != nil || secs <= 0 {
+		return defaultRetryAfter
+	}
+	return min(time.Duration(secs)*time.Second, maxRetryAfter)
 }
 
 // do executes an authenticated HTTP request. The caller is responsible for
 // closing resp.Body on success; on error the body has already been drained.
 func (c *Client) do(method, path string, body any) (*http.Response, error) {
-	var bodyReader io.Reader
+	var data []byte
 	if body != nil {
-		data, err := json.Marshal(body)
+		var err error
+		data, err = json.Marshal(body)
 		if err != nil {
 			return nil, fmt.Errorf("marshal request body: %w", err)
 		}
-		bodyReader = bytes.NewReader(data)
 	}
 
-	req, err := http.NewRequest(method, c.baseURL+"/api/v1"+path, bodyReader)
-	if err != nil {
-		return nil, fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.send(func() (*http.Request, error) {
+		var bodyReader io.Reader
+		if data != nil {
+			bodyReader = bytes.NewReader(data)
+		}
+		req, err := http.NewRequest(method, c.baseURL+"/api/v1"+path, bodyReader)
+		if err != nil {
+			return nil, fmt.Errorf("build request: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+		req.Header.Set("Accept", "application/json")
+		if data != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("execute request %s %s: %w", method, path, err)
 	}
@@ -132,15 +185,15 @@ func fetchAll[T any](c *Client, path string) ([]T, error) {
 
 		var resp *http.Response
 		for attempt := 0; ; attempt++ {
-			var req *http.Request
-			req, err = http.NewRequest(http.MethodGet, u.String(), nil)
-			if err != nil {
-				return nil, err
-			}
-			req.Header.Set("Authorization", "Bearer "+c.apiKey)
-			req.Header.Set("Accept", "application/json")
-
-			resp, err = c.httpClient.Do(req)
+			resp, err = c.send(func() (*http.Request, error) {
+				req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+				if err != nil {
+					return nil, err
+				}
+				req.Header.Set("Authorization", "Bearer "+c.apiKey)
+				req.Header.Set("Accept", "application/json")
+				return req, nil
+			})
 			if err != nil {
 				return nil, fmt.Errorf("GET %s (page %d): %w", path, page, err)
 			}
@@ -150,7 +203,7 @@ func fetchAll[T any](c *Client, path string) ([]T, error) {
 			// Transient server error — drain body and retry with backoff.
 			_, _ = io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
-			time.Sleep(time.Duration(1<<uint(attempt)) * 2 * time.Second)
+			c.sleep(time.Duration(1<<uint(attempt)) * 2 * time.Second)
 		}
 
 		if err := checkStatus(resp, http.StatusOK); err != nil {

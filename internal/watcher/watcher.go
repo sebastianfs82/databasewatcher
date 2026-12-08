@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
@@ -18,8 +17,8 @@ import (
 // dockerAPI is the subset of the Docker client used by the Watcher.
 // *dockerclient.Client satisfies this interface.
 type dockerAPI interface {
-	ContainerList(ctx context.Context, opts container.ListOptions) ([]dockertypes.Container, error)
-	ContainerInspect(ctx context.Context, containerID string) (dockertypes.ContainerJSON, error)
+	ContainerList(ctx context.Context, opts container.ListOptions) ([]container.Summary, error)
+	ContainerInspect(ctx context.Context, containerID string) (container.InspectResponse, error)
 	Events(ctx context.Context, opts events.ListOptions) (<-chan events.Message, <-chan error)
 }
 

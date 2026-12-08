@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.0] - 2026-12-08
+
+### Fixed
+
+- **Backup configuration was recreated on every reconcile.** Databasement deletes
+  every backup configuration whose `id` is missing from an update request, and
+  databasewatcher never sent it. Every container start and every periodic
+  reconcile (default: every 5 minutes) therefore deleted the server's backup
+  configuration and created a new one, so its id kept changing and snapshots
+  could fall out of retention. Updates now carry the existing backup id.
+- `sqlite` servers now send their database file paths as `database_names`, as
+  the API requires, instead of a database selection mode.
+
+### Added
+
+- Database types `mssql` (default port 1433) and `firebird` (default port 3050).
+- Multiple storage volumes: `databasement.volume` accepts a comma-separated
+  list and is sent as `volume_ids` (the single `volume_id` key is deprecated
+  upstream).
+- New labels: `databasement.excluded-tables` (mysql/postgres),
+  `databasement.dump-format`, `databasement.dump-privileges`,
+  `databasement.connection-database` (postgres) and `databasement.auth-source`
+  (mongodb).
+- Type-specific labels are validated locally against the database type.
+- API calls answered with HTTP 429 (Databasement's API rate limit) are retried
+  up to 3 times, honouring `Retry-After`.
+- API calls time out after 30 seconds instead of potentially hanging forever.
+
+### Changed
+
+- Requires Databasement 1.9.3 or later (backup configurations are only kept by
+  id on update since 1.9.3; `volume_ids` since 1.7.0).
+- Go 1.27, `github.com/docker/docker` v28.5.2 (now using `container.Summary` /
+  `container.InspectResponse`), all other dependencies updated.
+- Docker image built with `golang:1.27-alpine` on `alpine:3.25`.
+- GitHub Actions updated to their current major versions (Node 24 runtime).
+
+---
+
 ## [0.6.0] - 2026-05-08
 
 ### Added

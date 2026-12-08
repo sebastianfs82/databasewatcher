@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"testing"
 
-	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 
@@ -16,8 +15,8 @@ import (
 // fakes ------------------------------------------------------------------
 
 type fakeDocker struct {
-	containers []dockertypes.Container
-	inspectFn  func(id string) (dockertypes.ContainerJSON, error)
+	containers []container.Summary
+	inspectFn  func(id string) (container.InspectResponse, error)
 	eventsCh   chan events.Message
 	errCh      chan error
 }
@@ -29,16 +28,16 @@ func newFakeDocker() *fakeDocker {
 	}
 }
 
-func (f *fakeDocker) ContainerList(_ context.Context, _ container.ListOptions) ([]dockertypes.Container, error) {
+func (f *fakeDocker) ContainerList(_ context.Context, _ container.ListOptions) ([]container.Summary, error) {
 	return f.containers, nil
 }
 
-func (f *fakeDocker) ContainerInspect(_ context.Context, id string) (dockertypes.ContainerJSON, error) {
+func (f *fakeDocker) ContainerInspect(_ context.Context, id string) (container.InspectResponse, error) {
 	if f.inspectFn != nil {
 		return f.inspectFn(id)
 	}
-	return dockertypes.ContainerJSON{
-		ContainerJSONBase: &dockertypes.ContainerJSONBase{
+	return container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
 			ID:   id,
 			Name: "/" + id,
 		},
@@ -109,9 +108,9 @@ func TestHandleEvent_StartReconciles(t *testing.T) {
 	r := &fakeReconciler{}
 	w := newTestWatcher(d, r, true)
 
-	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
-		return dockertypes.ContainerJSON{
-			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
+	d.inspectFn = func(id string) (container.InspectResponse, error) {
+		return container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/mydb"},
 			Config: &container.Config{
 				Labels: map[string]string{
 					"databasement.enabled": "true",
@@ -169,8 +168,8 @@ func TestHandleEvent_DieDisablesWhenDeleteOnStopFalse(t *testing.T) {
 
 func TestHandleEvent_StartInspectError_DoesNotReconcile(t *testing.T) {
 	d := newFakeDocker()
-	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
-		return dockertypes.ContainerJSON{}, errors.New("daemon unavailable")
+	d.inspectFn = func(id string) (container.InspectResponse, error) {
+		return container.InspectResponse{}, errors.New("daemon unavailable")
 	}
 	r := &fakeReconciler{}
 	w := newTestWatcher(d, r, true)
@@ -188,12 +187,12 @@ func TestHandleEvent_StartInspectError_DoesNotReconcile(t *testing.T) {
 
 func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 	d := newFakeDocker()
-	d.containers = []dockertypes.Container{
+	d.containers = []container.Summary{
 		{ID: "running-id-12345", State: "running"},
 	}
-	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
-		return dockertypes.ContainerJSON{
-			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
+	d.inspectFn = func(id string) (container.InspectResponse, error) {
+		return container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/mydb"},
 			Config: &container.Config{
 				Labels: map[string]string{"databasement.enabled": "true"},
 			},
@@ -216,10 +215,10 @@ func TestReconcileRunning_ReconcilesSetsAndCleansOrphans(t *testing.T) {
 
 func TestReconcileRunning_DisablesOrphansWhenDeleteOnStopFalse(t *testing.T) {
 	d := newFakeDocker()
-	d.containers = []dockertypes.Container{{ID: "abc123", State: "running"}}
-	d.inspectFn = func(id string) (dockertypes.ContainerJSON, error) {
-		return dockertypes.ContainerJSON{
-			ContainerJSONBase: &dockertypes.ContainerJSONBase{ID: id, Name: "/mydb"},
+	d.containers = []container.Summary{{ID: "abc123", State: "running"}}
+	d.inspectFn = func(id string) (container.InspectResponse, error) {
+		return container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/mydb"},
 			Config: &container.Config{
 				Labels: map[string]string{"databasement.enabled": "true"},
 			},

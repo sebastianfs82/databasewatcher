@@ -3,6 +3,8 @@ package reconciler
 import (
 	"fmt"
 	"log/slog"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,6 +21,8 @@ var defaultPorts = map[string]int{
 	"mongodb":  27017,
 	"redis":    6379,
 	"sqlite":   0,
+	"mssql":    1433,
+	"firebird": 3050,
 }
 
 // ContainerInfo carries the relevant data extracted from a Docker container.
@@ -85,6 +89,13 @@ func (r *Reconciler) Reconcile(container ContainerInfo) error {
 	}
 
 	if existing != nil {
+		// Databasement replaces the backup configurations of a server with the
+		// ones in the request and deletes any whose id is not sent. Carry the
+		// existing id over so the configuration (and the retention of its
+		// snapshots) survives every reconcile.
+		if len(existing.Backups) > 0 && len(req.Backups) > 0 {
+			req.Backups[0].ID = existing.Backups[0].ID
+		}
 		r.logger.Info("updating database server",
 			"container", container.Name,
 			"server_id", existing.ID,
@@ -261,6 +272,12 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 	if dbType == "" {
 		return nil, fmt.Errorf("label %stype is required", labelPrefix)
 	}
+	if _, ok := defaultPorts[dbType]; !ok {
+		return nil, fmt.Errorf("unsupported %stype value %q", labelPrefix, dbType)
+	}
+	if err := validateTypeLabels(dbType, labels); err != nil {
+		return nil, err
+	}
 
 	name := labels[labelPrefix+"name"]
 	if name == "" {
@@ -305,13 +322,17 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		BackupsEnabled: true,
 	}
 
+	if err := applyTypeOptions(req, labels); err != nil {
+		return nil, err
+	}
+
 	// Backup configuration is required — both schedule and volume must be set.
 	scheduleName := labels[labelPrefix+"schedule"]
 	if scheduleName == "" {
 		return nil, fmt.Errorf("label %sschedule is required", labelPrefix)
 	}
-	volumeName := labels[labelPrefix+"volume"]
-	if volumeName == "" {
+	volumeNames := splitList(labels[labelPrefix+"volume"])
+	if len(volumeNames) == 0 {
 		return nil, fmt.Errorf("label %svolume is required", labelPrefix)
 	}
 
@@ -323,17 +344,21 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		return nil, fmt.Errorf("backup schedule %q not found in Databasement", scheduleName)
 	}
 
-	volume, err := r.client.FindVolumeByName(volumeName)
-	if err != nil {
-		return nil, fmt.Errorf("look up volume %q: %w", volumeName, err)
-	}
-	if volume == nil {
-		return nil, fmt.Errorf("storage volume %q not found in Databasement", volumeName)
+	volumeIDs := make([]string, 0, len(volumeNames))
+	for _, volumeName := range volumeNames {
+		volume, err := r.client.FindVolumeByName(volumeName)
+		if err != nil {
+			return nil, fmt.Errorf("look up volume %q: %w", volumeName, err)
+		}
+		if volume == nil {
+			return nil, fmt.Errorf("storage volume %q not found in Databasement", volumeName)
+		}
+		volumeIDs = append(volumeIDs, volume.ID)
 	}
 
 	backup := client.Backup{
 		BackupScheduleID: schedule.ID,
-		VolumeID:         volume.ID,
+		VolumeIDs:        volumeIDs,
 		RetentionPolicy:  "forever", // safe default; can be overridden via label
 	}
 
@@ -377,21 +402,17 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 		backup.GFSKeepMonthly = &v
 	}
 
-	// Database selection — only applicable to mysql/postgres/mongodb
-	dbs := labels[labelPrefix+"databases"]
-	switch {
-	case dbs == "" || dbs == "all":
-		backup.DatabaseSelectionMode = "all"
-	case strings.Contains(dbs, "*") || strings.Contains(dbs, "?"):
-		backup.DatabaseSelectionMode = "pattern"
-		backup.DatabaseIncludePattern = dbs
-	default:
-		backup.DatabaseSelectionMode = "selected"
-		parts := strings.Split(dbs, ",")
-		for i := range parts {
-			parts[i] = strings.TrimSpace(parts[i])
+	if err := applyDatabaseSelection(&backup, dbType, labels[labelPrefix+"databases"]); err != nil {
+		return nil, err
+	}
+
+	if tables := splitList(labels[labelPrefix+"excluded-tables"]); len(tables) > 0 {
+		for _, t := range tables {
+			if !tableNamePattern.MatchString(t) {
+				return nil, fmt.Errorf("invalid table name %q in %sexcluded-tables: only letters, digits, _ and $ are allowed", t, labelPrefix)
+			}
 		}
-		backup.DatabaseNames = parts
+		backup.ExcludedTables = tables
 	}
 
 	req.Backups = []client.Backup{backup}
@@ -399,8 +420,122 @@ func (r *Reconciler) buildRequest(container ContainerInfo) (*client.SaveDatabase
 	return req, nil
 }
 
+// typeOnlyLabels lists labels that are only valid for some database types.
+var typeOnlyLabels = map[string][]string{
+	"dump-format":         {"postgres"},
+	"dump-privileges":     {"postgres"},
+	"connection-database": {"postgres"},
+	"auth-source":         {"mongodb"},
+	"excluded-tables":     {"mysql", "postgres"},
+}
+
+// tableNamePattern mirrors Databasement's rule for excluded table names.
+var tableNamePattern = regexp.MustCompile(`^[A-Za-z0-9_$]{1,64}$`)
+
+// validateTypeLabels rejects type-specific labels set on a container of
+// another type, so a misplaced label is reported clearly instead of being
+// silently ignored or rejected by the API.
+func validateTypeLabels(dbType string, labels map[string]string) error {
+	for label, types := range typeOnlyLabels {
+		if labels[labelPrefix+label] == "" {
+			continue
+		}
+		if !slices.Contains(types, dbType) {
+			return fmt.Errorf("label %s%s is only supported for type %s, not %q",
+				labelPrefix, label, strings.Join(types, "/"), dbType)
+		}
+	}
+	return nil
+}
+
+// applyTypeOptions sets the per-type connection and dump options. For the
+// types they belong to they are always sent, so that removing a label also
+// clears the value stored in Databasement.
+func applyTypeOptions(req *client.SaveDatabaseServerRequest, labels map[string]string) error {
+	switch req.DatabaseType {
+	case "postgres":
+		format := labels[labelPrefix+"dump-format"]
+		if format == "" {
+			format = "plain"
+		}
+		if format != "plain" && format != "custom" {
+			return fmt.Errorf("invalid %sdump-format value %q: must be plain or custom", labelPrefix, format)
+		}
+		req.DumpFormat = &format
+
+		privileges := false
+		if v := labels[labelPrefix+"dump-privileges"]; v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("invalid %sdump-privileges value %q: %w", labelPrefix, v, err)
+			}
+			privileges = b
+		}
+		req.DumpPrivileges = &privileges
+
+		connDB := strings.TrimSpace(labels[labelPrefix+"connection-database"])
+		req.ConnectionDatabase = &connDB
+	case "mongodb":
+		authSource := labels[labelPrefix+"auth-source"]
+		req.AuthSource = &authSource
+	}
+	return nil
+}
+
+// applyDatabaseSelection fills the database selection fields of a backup from
+// the databasement.databases label.
+func applyDatabaseSelection(backup *client.Backup, dbType, dbs string) error {
+	switch {
+	case identifiesDatabasesByPath(dbType):
+		// SQLite and Firebird back up database files: the label is a
+		// comma-separated list of paths and is required.
+		paths := splitList(dbs)
+		if len(paths) == 0 || dbs == "all" {
+			return fmt.Errorf("label %sdatabases is required for type %s: set it to the database file path(s)", labelPrefix, dbType)
+		}
+		backup.DatabaseNames = paths
+	case dbType == "redis":
+		// Redis backs up the whole instance; no selection fields are sent.
+		if dbs != "" && dbs != "all" {
+			return fmt.Errorf("label %sdatabases is not supported for type redis", labelPrefix)
+		}
+	case dbs == "" || dbs == "all":
+		backup.DatabaseSelectionMode = "all"
+	case strings.Contains(dbs, "*") || strings.Contains(dbs, "?"):
+		backup.DatabaseSelectionMode = "pattern"
+		backup.DatabaseIncludePattern = dbs
+	default:
+		backup.DatabaseSelectionMode = "selected"
+		backup.DatabaseNames = splitList(dbs)
+	}
+	return nil
+}
+
+// identifiesDatabasesByPath reports whether the database type selects its
+// databases by file path rather than by name.
+func identifiesDatabasesByPath(dbType string) bool {
+	return dbType == "sqlite" || dbType == "firebird"
+}
+
+// splitList splits a comma-separated label value, trimming whitespace and
+// dropping empty entries.
+func splitList(v string) []string {
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // needsUsername reports whether the Databasement API requires a non-empty
-// username field for the given database type (mysql and postgres only).
+// username field for the given database type (every type with a network
+// connection except mongodb and redis).
 func needsUsername(dbType string) bool {
-	return dbType == "mysql" || dbType == "postgres"
+	switch dbType {
+	case "mysql", "postgres", "mssql", "firebird":
+		return true
+	}
+	return false
 }

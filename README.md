@@ -61,18 +61,23 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 | Label | Required | Default | Description |
 | --- | --- | --- | --- |
 | `databasement.enabled` | ✓ | — | Must be `"true"` to activate |
-| `databasement.type` | ✓ | — | `mysql` · `postgres` · `mongodb` · `redis` · `sqlite` |
+| `databasement.type` | ✓ | — | `mysql` · `postgres` · `mongodb` · `redis` · `sqlite` · `mssql` · `firebird` |
 | `databasement.name` | | container name | Name shown in Databasement. Defaults to the container name if not set |
 | `databasement.host` | | container name | Hostname / IP Databasement uses to reach the database. Defaults to the container name, which resolves automatically when Databasement and the database share a Docker network |
-| `databasement.port` | | type default | Port number. Defaults to the standard port for the database type: `mysql` → 3306, `postgres` → 5432, `mongodb` → 27017, `redis` → 6379, `sqlite` → 0 |
-| `databasement.username` | | — | Database username. Required for `mysql` and `postgres`; optional for `mongodb`; not used by `redis` or `sqlite` |
+| `databasement.port` | | type default | Port number. Defaults to the standard port for the database type: `mysql` → 3306, `postgres` → 5432, `mongodb` → 27017, `redis` → 6379, `mssql` → 1433, `firebird` → 3050, `sqlite` → 0 |
+| `databasement.username` | | — | Database username. Required for `mysql`, `postgres`, `mssql` and `firebird`; optional for `mongodb` and `redis`; not used by `sqlite` |
 | `databasement.password` | | — | Database password. Optional — omit for unauthenticated setups |
 | `databasement.description` | | `"Managed by databasewatcher. Do not touch, changes will be overwritten!"` | Free-text description shown in Databasement |
 | `databasement.dump-flags` | | — | Extra flags passed to the dump command |
 | `databasement.schedule` | ✓ | — | Name of an existing Databasement backup schedule |
-| `databasement.volume` | ✓ | — | Name of an existing Databasement storage volume |
+| `databasement.volume` | ✓ | — | Name of an existing Databasement storage volume, or a comma-separated list of names to write every backup to several volumes (e.g. `local,s3-backups`) |
 | `databasement.path` | | — | Backup storage path within the volume |
-| `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern |
+| `databasement.databases` | | `all` | `all` · comma-separated list · glob pattern. For `sqlite` and `firebird` it is **required** and holds the comma-separated database file path(s). Not supported for `redis`, which always backs up the whole instance |
+| `databasement.excluded-tables` | | — | `mysql` / `postgres` only. Comma-separated table names to leave out of the dump (letters, digits, `_` and `$`) |
+| `databasement.dump-format` | | `plain` | `postgres` only. `plain` (SQL) or `custom` (`pg_dump` custom format, restored with `pg_restore`) |
+| `databasement.dump-privileges` | | `false` | `postgres` only. `true` also backs up ownership and privileges |
+| `databasement.connection-database` | | — | `postgres` only. Database to connect to when it is not `postgres` |
+| `databasement.auth-source` | | — | `mongodb` only. Authentication database (e.g. `admin`) |
 | `databasement.retention-policy` | | `forever` | `forever` · `days` · `gfs` |
 | `databasement.retention-days` | | — | Number of days (requires `retention-policy: days`) |
 | `databasement.retention-gfs-daily` | | — | Daily snapshots to keep (requires `retention-policy: gfs`) |
@@ -81,6 +86,13 @@ and export it as `DATABASEMENT_API_KEY` before running `docker compose up`.
 
 A backup configuration is created for every registered server — **`databasement.enabled`, `databasement.type`, `databasement.schedule`,
 and `databasement.volume` are required**.
+
+Type-specific labels set on a container of another type are rejected with a clear
+error in the log. Because labels are the source of truth, removing a label resets
+the matching setting in Databasement to its default on the next reconcile.
+
+**Compatibility:** databasewatcher 0.7.0 requires Databasement **1.9.3 or later**
+(`volume_ids` since 1.7.0; backup configurations kept by id on update since 1.9.3).
 
 ---
 
