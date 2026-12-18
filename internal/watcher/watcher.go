@@ -150,11 +150,13 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 	}
 
 	var runningServerNames []string
+	inspectFailed := false
 	for _, c := range containers {
 		info, err := w.inspectContainer(ctx, c.ID)
 		if err != nil {
 			w.logger.Error("inspect container during reconcile",
 				"id", shortID(c.ID), "error", err)
+			inspectFailed = true
 			continue
 		}
 
@@ -171,6 +173,12 @@ func (w *Watcher) reconcileRunning(ctx context.Context) error {
 		if info.Labels["databasement.enabled"] == "true" {
 			runningServerNames = append(runningServerNames, reconciler.ServerName(*info))
 		}
+	}
+
+	// With an incomplete list, running containers would look like orphans.
+	if inspectFailed {
+		w.logger.Warn("skipping orphan handling, not all containers could be inspected")
+		return nil
 	}
 
 	if w.deleteOnStop {

@@ -102,11 +102,11 @@ func main() {
 
 // reconnectDelay returns an exponential back-off (1s → 2s → 4s … max 60s).
 func reconnectDelay(attempt int) time.Duration {
-	d := time.Duration(1<<uint(attempt)) * time.Second
-	if d > 60*time.Second {
-		d = 60 * time.Second
+	// Check the exponent first: large shifts overflow to a zero or negative delay.
+	if attempt >= 6 {
+		return 60 * time.Second
 	}
-	return d
+	return time.Duration(1<<uint(attempt)) * time.Second
 }
 
 // healthHandler returns an http.HandlerFunc that actively checks the two

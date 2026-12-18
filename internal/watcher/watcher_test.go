@@ -265,3 +265,20 @@ func TestShortID(t *testing.T) {
 		}
 	}
 }
+
+func TestReconcileRunning_SkipsOrphanHandlingWhenInspectFails(t *testing.T) {
+	for _, deleteOnStop := range []bool{true, false} {
+		d := newFakeDocker()
+		d.containers = []container.Summary{{ID: "abc", State: "running"}}
+		d.inspectFn = func(string) (container.InspectResponse, error) {
+			return container.InspectResponse{}, errors.New("temporary failure")
+		}
+		r := &fakeReconciler{}
+		if err := newTestWatcher(d, r, deleteOnStop).reconcileRunning(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.orphaned) != 0 || len(r.disabledOrphans) != 0 {
+			t.Errorf("deleteOnStop=%v: orphan handling must not run with an incomplete container list", deleteOnStop)
+		}
+	}
+}

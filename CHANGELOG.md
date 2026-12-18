@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.1] - 2026-12-18
+
+### Fixed
+
+- The reconnect delay overflowed after about 34 failed attempts and dropped to
+  zero or below, so databasewatcher retried in a tight loop instead of waiting
+  60 seconds between attempts.
+- When Docker could not return the details of a running container during a
+  reconcile, its database was treated as orphaned: backups were disabled, or the
+  server was deleted with `DELETE_ON_STOP`. Orphan handling is now skipped until
+  a reconcile can inspect every container.
+
+---
+
 ## [0.7.0] - 2026-12-08
 
 ### Fixed
