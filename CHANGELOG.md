@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.2] - 2026-12-28
+
+### Fixed
+
+- Containers that were already removed when databasewatcher inspected them (for
+  example short-lived `--rm` containers) logged an error on start and a warning
+  on stop. This is now only logged at debug level. A removed container's
+  database server is still disabled or deleted by its container name.
+
+---
+
 ## [0.7.1] - 2026-12-18
 
 ### Fixed
