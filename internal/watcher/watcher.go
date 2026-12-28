@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
@@ -105,7 +106,7 @@ func (w *Watcher) handleEvent(ctx context.Context, event events.Message) {
 	case events.ActionStart:
 		w.logger.Debug("container started", "id", shortID, "name", name)
 		info, err := w.inspectContainer(ctx, string(event.Actor.ID))
-		if dockerclient.IsErrNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			// Short-lived containers (--rm) can be gone before they are inspected.
 			w.logger.Debug("container is already gone, skipping",
 				"id", shortID, "name", name)
@@ -126,7 +127,7 @@ func (w *Watcher) handleEvent(ctx context.Context, event events.Message) {
 		// Inspect the stopped container to resolve the server name, which may
 		// differ from the container name when databasement.name is set.
 		srvName := name // fallback: container name == server name
-		if info, err := w.inspectContainer(ctx, string(event.Actor.ID)); dockerclient.IsErrNotFound(err) {
+		if info, err := w.inspectContainer(ctx, string(event.Actor.ID)); cerrdefs.IsNotFound(err) {
 			// Normal for containers removed right after they stop (--rm, recreate).
 			w.logger.Debug("container is already gone, using container name as server name",
 				"id", shortID, "name", name)
